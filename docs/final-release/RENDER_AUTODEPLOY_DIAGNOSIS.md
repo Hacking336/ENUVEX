@@ -2,7 +2,7 @@
 
 **Report type:** read-only investigation
 **Date:** 2026-11-28
-**Revision:** 2 — adds §11, the Render **Events** feed result, which closes §10 item 2 and retires the manual dashboard step from §8.
+**Revision:** 3 (2026-11-29) — adds §12 and corrects §1, §3, §5, §7, §8 and §11.3. A push-triggered deployment has since been observed three times, so this report's central conclusion is withdrawn. The observations it was built on are kept as observations, with the reason they misled stated plainly. Superseded findings are marked inline rather than deleted.
 **Service:** `srv-dbk9hf3bc2fs73eqkuf0` (`ENUVEX`), workspace `tea-d87frb4m0tmc739s6nkg`
 **Repository:** `Hacking336/ENUVEX`, branch `main`
 **Production URL:** https://enuvex.onrender.com
@@ -13,7 +13,9 @@
 
 ## 1. Verdict in one paragraph
 
-Push-triggered deployment is not working, and the cause is on the Render↔GitHub **linking** side, not in the code, not in the auto-deploy setting, and not in build filters. What is **confirmed** is the failure itself and the exclusion of every other candidate cause. What is **not confirmed from the Render API** is the exact credential binding, because Render's service object exposes no field naming it — so the earlier blanket statement "connected by Git credentials, therefore no webhook" is downgraded here from *conclusion* to *well-supported inference*. The one thing the evidence rules out entirely is a filter, skip phrase, or empty-commit artefact.
+> **CORRECTED IN REVISION 3 — see §12.** Push-triggered deployment **does** work for this service and has been observed three times: `dep-dc5gbml9el5s73ck7osg` (`65e61fd`), `dep-dc5mr5rbc2fs73b4m380` (`c71c578`) and `dep-dc5o8tgjo6nc73d2fr6g` (`0e7ff61`), all with `trigger: new_commit`. The paragraph below is the verdict **as it stood on 2026-11-28**, kept because the error is instructive: it rested on a 20-deploy sample that ended before the first push-triggered deploy in the service's life existed. The configuration findings (§3, §4), the hook state (§6) and the event-feed readings (§11) remain valid observations of their windows.
+
+~~Push-triggered deployment is not working~~, and the cause is on the Render↔GitHub **linking** side, not in the code, not in the auto-deploy setting, and not in build filters. What is **confirmed** is the failure itself and the exclusion of every other candidate cause. What is **not confirmed from the Render API** is the exact credential binding, because Render's service object exposes no field naming it — so the earlier blanket statement "connected by Git credentials, therefore no webhook" is downgraded here from *conclusion* to *well-supported inference*. The one thing the evidence rules out entirely is a filter, skip phrase, or empty-commit artefact.
 
 | Claim | Status |
 |---|---|
@@ -22,15 +24,15 @@ Push-triggered deployment is not working, and the cause is on the Render↔GitHu
 | Skip phrases are not the cause | **VERIFIED** |
 | The empty commit `c8fbf08` did reach GitHub `main` | **VERIFIED** |
 | No deploy of **any** kind was created for `c8fbf08` | **VERIFIED** |
-| No deploy in the inspected history was ever triggered by a commit | **VERIFIED** |
+| No deploy in the inspected history was ever triggered by a commit | **WITHDRAWN (§12)** — true only of the 20-deploy window inspected, which ended before the first `new_commit` deploy existed |
 | No GitHub repository webhook exists for this repo | **VERIFIED** |
 | Render recorded **no** `commit_ignored` event for any push, for the service's entire lifetime | **VERIFIED** (§11) |
 | Render received a push and then declined to build it | **EXCLUDED** (§11) |
 | The push at `2026-11-28T15:04:48Z` produced any Render event of any type | **EXCLUDED** — zero events after `2026-11-28T00:04:13Z` (§11) |
 | Auto-deploy was ever switched off and back on, or left off after a manual deploy | **EXCLUDED** — no `auto_deploy_disabled`/`auto_deploy_enabled` event exists (§11) |
-| The service authenticates to GitHub with **git provider (OAuth) credentials** rather than the Render GitHub App | **SUSPECTED — strongly supported, not API-confirmable** |
+| The service authenticates to GitHub with **git provider (OAuth) credentials** rather than the Render GitHub App | **WITHDRAWN (§12)** — an account-level credential is displayed on the service *and* the GitHub App is installed with ENUVEX access; which one the build uses is not established |
 | The specific reason those credentials produce no push event (missing/never-created repo hook, scope, or access change) | **NOT VERIFIED** — narrowed by §11 to "no push notification reaches Render's commit handler"; whether GitHub sends nothing, or the delivery is dropped before Render logs it, remains open |
-| Production is healthy and serves `bcef79e` | **VERIFIED** |
+| Production is healthy and serves `bcef79e` | **VERIFIED as of 2026-11-27**; production now serves `0e7ff61` (§12.3) |
 | A working auto-deploy would fire on an *empty* commit | **NOT VERIFIED** — untested assumption, see §7 |
 
 ---
@@ -97,14 +99,16 @@ What the documentation establishes:
 
 What the dashboard shows: an ENUVEX settings row labelled **"Git Credentials — `<account email redacted>` (you) / Use My Credentials"**. Render's own troubleshooting page documents exactly this control: *"If the creator of a Render service loses access to that service's connected GitHub repository, it can disrupt deploys for that service. You can update the Git credentials used to deploy a service from the service's Settings page."* That identifies the row as the **git-credential (OAuth) linkage editor**.
 
-So the ranking of source types is:
+The ranking as originally written (2026-11-28):
 
-1. **Git provider OAuth credentials** — most likely, consistent with the settings row.
-2. **Render GitHub App** — possible but contradicted by the presence of a credentials row and by the complete absence of push-driven deploys.
+1. ~~**Git provider OAuth credentials** — most likely, consistent with the settings row.~~
+2. ~~**Render GitHub App** — possible but contradicted by the presence of a credentials row and by the complete absence of push-driven deploys.~~
 3. **Public Git repository URL** — possible but unlikely *because* a public-URL service normally shows no credential row at all.
 4. **Another source type** (prebuilt image / Build Source) — **excluded**: `imagePath` and `buildSourceId` are both absent, and the service builds `./Dockerfile` from the repo.
 
-The distinction matters for the repair, but note: an OAuth connection *is* supposed to auto-deploy. (The events feed in §11 later confirms the *effect* this paragraph predicts — no commit notification arrives at Render at all.) So "OAuth" alone is not a complete root cause — the credential is present but the **event path from GitHub to Render is dead**, most plausibly because the repo hook those credentials are supposed to maintain does not exist (§6). That is the refined hypothesis this report replaces the old one with.
+**Correction (§12):** items 1 and 2 are reversed and neither is a conclusion. The Render GitHub App **is** installed for `Hacking336` with `ENUVEX` among its authorised repositories (GitHub dashboard, read by the service owner), *and* the service's Git Credentials row displays an account-level credential belonging to that owner. Both links exist; Render exposes no field saying which one a build authenticates with. What the delivery evidence now shows is simply that a push reaches a builder.
+
+The paragraph that stood here — that the "event path from GitHub to Render is dead" — was the wrong inference from a correct observation (no Render event at push time on 2026-11-28). Delivery was later shown to work (§12.2), so the path was not dead; it was silent in the window that was sampled.
 
 ---
 
@@ -156,11 +160,13 @@ Twenty most recent deploys (2026-11-22 → 2026-11-27) via `RENDER_LIST_DEPLOYS`
 
 **Totals: 13 `api`, 7 `manual`, 0 `commit`.** Across the service's entire visible history — from creation on 2026-11-02 through 2026-11-28 — there is not a single deploy whose trigger is a Git push.
 
+> **CORRECTION (§12.1):** the sentence above is true of *these twenty records* and false of the history. The full history is 79 deploys, of which **3 carry `trigger: new_commit`** — 2026-11-28T16:48:26Z onwards, i.e. starting after this page was sampled. The token searched for was also wrong: Render never emits a trigger called `commit`; a push-triggered deploy is `new_commit`.
+
 Three consequences follow, and they are the core of this report:
 
 1. **The empty commit is not the anomaly.** Every real, file-changing commit pushed to `main` also produced zero automatic deploys. `bcef79e` was pushed at `05:41Z` on 2026-11-27 and was only built at `14:45Z` when an API deploy was issued nine hours later. `b207ee0`, `456ddd6`, `81e31f0`, `57312ea`, `07cf04b`, `fb015fb`, `761bcb5`, `4240f0b`, `bf2719f`, `7bf3821` — all the same.
 2. **Render can read the repository perfectly well.** Those same commits build and go `live` when triggered. Clone/read access works, `Dockerfile` builds, health passes. What is missing is the **notification**, not the access.
-3. **Auto-deploy has never worked for this service** — not a regression on 2026-11-28, but a condition that has held since the service was created.
+3. ~~**Auto-deploy has never worked for this service** — not a regression on 2026-11-28, but a condition that has held since the service was created.~~ **WITHDRAWN (§12.1).** It held until 2026-11-28T16:48Z and has not held since: every push that produced a deploy after that point was push-triggered.
 
 ---
 
@@ -200,9 +206,13 @@ Production is **healthy and current**. It serves `bcef79e`; `main` is one empty 
 
 Note: the health endpoint is `/api/health`, not `/actuator/health`; the actuator path is not exposed, which is why that probe timed out rather than erroring.
 
+> **Superseded (2026-11-29):** production now serves `dep-dc5o8tgjo6nc73d2fr6g` / `0e7ff61`, the first deploy ever delivered by a push (§12.3). The production status of the service is unchanged in every respect that matters — it is healthy, current, and no longer dependent on a human pressing a button.
+
 ---
 
 ## 8. Safest recommended repair
+
+> **NO LONGER NEEDED (2026-11-29).** The repair below was not required: push-triggered deployment was verified working (§12.2), so nothing in this section should be executed. It is kept for the record, and because its rollback guidance and its warnings about "Deploy a specific commit" and deploy-hook handling remain useful.
 
 **Recommendation: option A — repair the existing service's GitHub connection in place.** Render's documentation names the service Settings page as the place to update a service's deploy credentials, so this is the supported path, and it touches no build config, no environment variable and no service identity. It is also the only option that restores genuinely *commit-triggered* deploys rather than substituting a different trigger.
 
@@ -302,7 +312,7 @@ The control row matters: it proves the wide-window, type-filtered query shape wo
 
 | Hypothesis | Result | Basis |
 |---|---|---|
-| GitHub push never reached Render | **Consistent — the only hypothesis left standing** | Zero events of any type at push time (§11.2) |
+| GitHub push never reached Render | **True of the observed window; since overtaken (§12.2)** — pushes now reach a builder | Zero events of any type at push time (§11.2) |
 | Render received it but ignored it | **EXCLUDED** | Zero `commit_ignored` across the full lifetime |
 | Integration disconnected or lost permissions | **Consistent** — and the best fit for the asymmetry below | No credential/hook re-authorisation event; clone still works |
 | Event rejected for another reason | **EXCLUDED** | No rejection, no failed build, no failed fetch attributed to any push |
@@ -318,3 +328,57 @@ Render can still **read** the repository — every manual/API deploy clones the 
 **Does not change:** the credential binding is still **SUSPECTED**, not proven. The events feed shows the *effect* (no commit notification arrives) without naming the *binding* (OAuth vs App), because Render still exposes no source-type field on the service. And the feed cannot show GitHub's side: whether GitHub emitted a delivery that was dropped in transit, or never emitted one, is not visible here — an App-level webhook does not appear in the repository's hook list, so §6's empty list remains conclusive only about repo-level hooks.
 
 **One thing this makes slightly more likely, not less:** a binding that was re-authorised or replaced at some point after the service was created, leaving the clone credential valid and the hook stale or absent. That is precisely what re-linking in §8 repairs, and it is also why §8 step 5 asks which hook or installation appears afterwards — it distinguishes the two mechanisms without guessing.
+
+---
+
+## 12. Corrected findings — push-triggered deployment is VERIFIED (2026-11-29)
+
+The full detail, including every deployment record, lives in the companion audit's §14 (`RENDER_GITHUB_APP_ACCESS_AUDIT.md`). This section states the correction in this report's own terms.
+
+### 12.1 The correction in one paragraph
+
+This report concluded that no push had ever produced a deployment. **That conclusion was wrong, and the reason was sampling.** `RENDER_LIST_DEPLOYS` returns the newest records first, twenty at a time; one page was read, and that page ended at 2026-11-23→11-27. The first push-triggered deployment in the service's life is `2026-11-28T16:48:26Z` — after the page was captured. A second mistake compounded it: the trigger token searched for was `commit`, but Render calls a push-triggered deploy **`new_commit`**, so a correct search of even a correct window would have reported zero. The configuration findings (§3, §4), the absent repository hook (§6) and the event feed (§11) were accurately observed; the inference drawn from them was not.
+
+### 12.2 Evidence
+
+| Commit | Deployment | Trigger | Outcome |
+|---|---|---|---|
+| `65e61fd` | `dep-dc5gbml9el5s73ck7osg` | **`new_commit`** | built, ran, later superseded |
+| `c71c578` | `dep-dc5mr5rbc2fs73b4m380` | **`new_commit`** | built, ran, later superseded |
+| `c71c578` | `dep-dc5o3rvf3r2c73fjn600` | `service_updated` | Dockerfile-path edit — a settings deploy, no bearing on the question |
+| `c71c578` | `dep-dc5o24ou01pc739fd7o0` | `service_updated` | same, earlier |
+| `0e7ff61` | `dep-dc5o8tgjo6nc73d2fr6g` | **`new_commit`** | **`live`**, 2m 46s, `/api/health` 200 UP |
+
+The last row is the test §13.4 of the companion audit prescribed: a documentation-only commit, pushed normally, with no Render setting touched, no manual deploy and no deploy hook. Render created a deploy seconds after the push and labelled its trigger `new_commit`. Three such deployments exist, so this is not a single lucky sample.
+
+Full history: **79 deployments**, `2026-11-02T14:05:50Z` → `2026-11-29T01:48:38Z`, read across five pages to an empty final page — 3 `new_commit`, 2 `service_updated`, 31 `api`, 43 `manual`. No other trigger value appears.
+
+### 12.3 Current production state
+
+| Check | Result |
+|---|---|
+| Serving deploy | `dep-dc5o8tgjo6nc73d2fr6g`, status `live` |
+| Serving commit | `0e7ff617a2f60628ab279275bed296c30f212eb0` |
+| Live since | `2026-11-29T01:51:24Z` |
+| Health immediately after deploy | `200 {"status":"UP","database":"UP"}` |
+| Health re-probe, 2026-11-29T02:36Z | no response within 75 s — the free-plan instance was asleep; **not** a deploy failure, and not counted as a pass |
+
+### 12.4 What is still not established
+
+1. **Which credential the service builds with.** Two links coexist: the Render GitHub App installed with `ENUVEX` access, and an account-level credential belonging to the service owner displayed in the service's Git Credentials section. Render's service object names neither, and no deployment record does. This report does **not** claim to know which is in use.
+2. **What changed to make delivery work.** The last non-push deploy is `2026-11-27T14:48:30Z`; the first `new_commit` is `2026-11-28T16:48:26Z`. No `auto_deploy_enabled` event exists anywhere in the lifetime, so the toggle was not it. The change is not recorded on any surface reachable here. §11.5's closing hypothesis — a re-authorised or replaced binding — is consistent with this timeline but remains a hypothesis.
+3. **GitHub's delivery log.** App-level webhook deliveries are dashboard-only; not read.
+4. **Why no repository hook exists despite an App installation.** Expected for App-level delivery, and therefore not a fault — but it also means the empty hook list (§6) carries no diagnostic weight either way.
+
+### 12.5 Conclusion and safeguards
+
+**Git commit-triggered auto-deployment works for ENUVEX.** It is demonstrated by Render's own deployment records, not inferred from a dashboard screenshot, for three separate commits.
+
+Operational lessons worth keeping from this investigation:
+
+- Page through the deployment history before drawing any conclusion about it; twenty records is about six days and can predate the event being looked for.
+- Read the `trigger` field: `new_commit` is push-driven, `service_updated` is a settings edit, `api`/`manual` are people or scripts. They are not interchangeable and three of the four have been confused here at least once.
+- `deactivated` on a past deploy means "superseded", not "failed" — pair it with `finishedAt` before judging it.
+- A missing dashboard hook and a missing `commit_ignored` event are the *expected* state of a healthy GitHub App delivery path; their absence is not evidence of a fault.
+- `main` is public and unprotected. Push-to-deploy means anyone who can push can deploy; branch protection belongs on the list before that is someone's outage.
+- Do not use "Deploy a specific commit": it silently disables auto-deploy, and the resulting silence is indistinguishable from the fault this report originally chased.
