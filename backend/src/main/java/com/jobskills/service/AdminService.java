@@ -21,7 +21,7 @@ public class AdminService {
         report.put("totalUsers", userRepository.count());
         report.put("totalJobSeekers", userRepository.countByUserType(UserType.JOB_SEEKER));
         report.put("totalEmployers", userRepository.countByUserType(UserType.EMPLOYER));
-        report.put("activeJobPosts", jobPostRepository.countByIsActiveTrue());
+        report.put("activeJobPosts", jobPostRepository.countByIsActiveTrueAndModerationStatus(ModerationStatus.APPROVED));
         report.put("totalApplications", applicationRepository.count());
         report.put("hiredApplicants", applicationRepository.countByApplicationStatus(ApplicationStatus.ACCEPTED));
 

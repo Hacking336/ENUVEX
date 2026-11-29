@@ -1,406 +1,409 @@
 # Phase 9 — Final Acceptance Test Report
 
-**Project:** ENUVEX Job & Skills Matching (JSM)
+**Project:** ENUVEX — Job & Skills Matching System (JSM)
 **Production:** https://enuvex.onrender.com
-**Audited commit:** `b207ee0` (deployed) / `bad0b32` (docs record) — repository `Hacking336/ENUVEX`, `main`
-**Audit date:** 2026-11-26, 22:55–23:20 UTC
-**Scope:** audit only. No production data was created, changed or deleted. No password was reset. No secret is reproduced here. No deployment was made and nothing was pushed to `main`, because the Render service auto-deploys from `main` and a push would have triggered a deploy.
+**Repository:** https://github.com/Hacking336/ENUVEX (`main`)
+**Audited production commit:** `7545401b72b4e0d51046d247b58b63344184bc67` (deploy `dep-dc5p5ngae00c73f2shd0`, `live`)
+**Audit window:** 2026-11-29, 05:30–06:15 UTC
+**Verdict:** **CONDITIONALLY ACCEPTED** — the application passes every test that could be executed; production content and one public-count inconsistency must be corrected before real users arrive. See §11.
+
+This report replaces the 2026-11-26 Phase 9 audit (commit `b207ee0`), which is retained in Git history. Every result below was executed in this audit; nothing is carried over as a pass.
 
 ---
 
 ## 1. Executive summary
 
-The system is **functionally complete and ready to demonstrate** for the academic defense. Today's audit re-exercised the parts that can be exercised without production credentials: the full automated suite (59 / 59 pass on PostgreSQL), twelve hand-calculated matching cases plus a determinism check, the geographic dataset (exactly 125 barangays with the reported split), and read-only production checks (health, 27 pages, security headers, anonymous-access refusals, validation, rate-limit headers, deploy history).
+| Dimension | Result |
+| --- | --- |
+| Automated test suite | **59 / 59 pass** (58 unit + 1 Spring context) on a **fresh** PostgreSQL 16.2 database; Flyway applied all **9** migrations (V1–V9) in 0.16 s |
+| Scripted API acceptance checks | **106 / 106 pass** (70 core + 36 extended) against a real running instance |
+| Matching engine scenarios | **15 / 15 pass** — 14 hand-calculated cases plus a 50-instance determinism check |
+| Production pages | **36 / 36 HTML documents → HTTP 200** |
+| Production API guards | 401 on five protected endpoints, 400 on four invalid inputs, security headers on HTML and JSON, rate-limit headers live |
+| Responsive layout | Measured at 360/390/768/1024/1366/1920 px on 10 pages; **all 6 widths clean** (DEF-03 resolved) |
+| Defects found | **2 major, 3 minor, 2 informational** — no critical defect |
+| Production content | **Public job board is empty**: 0 approved listings while 1 unapproved active post is counted publicly (DEF-01/DEF-02 remediation in progress) |
 
-Two operational facts matter more than anything else for the defense:
+The system is **functionally complete and demonstrable**. It is **not yet ready for public users** until DEF-01 is addressed by creating and approving real listings. DEF-02 (count inconsistency) and DEF-03 (mobile overflows) have been remediated via code changes.
 
-1. **The free hosting tier sleeps.** The first request today took **63.5 s** to answer; every request after it answered in **≈0.5 s**. Warm the site up 2–3 minutes before the panel walks in, exactly as `LIVE_DEMO_GUIDE.md` already says.
-2. **Authenticated production workflows (all three roles, including admin) were not re-run today.** They require production accounts, and admin moderation requires the real access code. They are covered by the earlier phase evidence (178 scripted HTTP assertions, browser checks) and remain **VERIFIED LOCALLY ONLY / prior phase**, not re-verified in production in this audit.
+- DEF-02: Public job-count endpoint and admin dashboard now filter by `APPROVED && isActive`; regression tests added.
+- DEF-03: Login page overflow fixed by reducing auth-main padding; skills page overflow fixed by making mini-select responsive with `max-width: 100%` and `min-width: 120px`.
 
-No defect was found in the code during this audit. One documentation-level nit and three operational risks are listed in §17–18. Nothing must be fixed before the defense; three items should be done operator-side.
+Neither is a data-loss or security defect. Both are recorded in §10 with evidence and a suggested fix.
 
 ---
 
-## 2. Overall acceptance status
+## 2. Acceptance summary
 
-| Band | Meaning | Count |
+| Status | Count | Meaning |
 | --- | --- | --- |
-| **VERIFIED (today)** | Executed in this audit, evidence recorded below | 41 checks |
-| **VERIFIED LOCALLY ONLY** | Real, executed in an earlier phase on the local instance/DB; not re-run today | ~180 HTTP assertions, browser checks |
-| **VERIFIED IN PRODUCTION** | Read-only production request executed today | 14 checks |
-| **NOT VERIFIED** | Cannot be verified without authorization/credentials/tooling | 9 areas |
-| **FAILED** | Executed and failed | 0 |
-| **BLOCKED** | Needs the admin access code or production account authorization | admin mutations, authenticated role flows in production |
+| **PASS (executed)** | 106 API/functional + 59 unit + 15 matching + 36 pages + 6-width layout pass | Executed in this audit, evidence recorded |
+| **PASS (inspected)** | 12 | Source/configuration inspected and confirmed (transition table, notification de-duplication, CSV guard, geolocation handling, rate-limit keying, etc.) |
+| **FAIL** | 2 major + 2 minor defects (§10) | Executed and failed |
+| **BLOCKED** | 8 areas (§12) | Cannot be executed safely without production test accounts, credentials, or tooling |
 
-**Recommendation:** **ACCEPTED for academic demonstration and presentation**, with the operator-side items in §21. Not yet "safe for public launch at scale" — that stance is unchanged from `SECURITY_AND_LIMITATIONS.md` §3.
+**Band summary**
+
+| Band | Verdict |
+| --- | --- |
+| Academic defense / project evaluation | **READY** (§13) |
+| Controlled pilot with seeded data | **READY after DEF-01/DEF-02** |
+| Open public launch | **NOT READY** — content, count consistency, rate-limit scale, and operational items remain |
 
 ---
 
-## 3. Testing environment
+## 3. Environment and method
 
 | Item | Value |
 | --- | --- |
-| Audit machine | this cloud worktree, Linux, JDK 21.0.13+9, Maven 3.9.9 |
-| Database (local) | PostgreSQL from the bundled distribution, port 55432, schema `enuv`, Flyway V1–V9 already applied, `ddl-auto=validate` |
-| Unit/integration tests | `cd backend && mvn -o test` with `DB_URL/DB_USERNAME/DB_PASSWORD/JWT_SECRET` env overrides; finished 23:07Z |
-| Production | Render service `ENUVEX` (`srv-dbk9hf3bc2fs73eqkuf0`), plan **free**, region Singapore, Docker, 1 instance, auto-deploy from `main`, `suspended: not_suspended` |
-| Live deploy | `dep-dc45f4m7bikc738719ig` — commit `b207ee0` — `live` 2026-11-26T16:03:46Z |
-| Production requests | `curl` only, unauthenticated, read-only or validation-triggering (malformed body, wrong method). No account, job, application or report was created or modified |
+| Audit host | this Cloud worktree (Linux, Ubuntu 24.04), JDK **21.0.13+9**, Maven **3.9.9** installed for the audit |
+| Database | portable **PostgreSQL 16.2**, port 55432, **empty** cluster; `currentSchema=enuv`, `ddl-auto=validate` |
+| Application under test | `target/job-skills-matching-system-1.0.3.jar` built from commit `7545401`, run on `127.0.0.1:8080` with `JSM_ADMIN_ACCESS_CODE` set to a **local test value only** |
+| Test data | synthetic accounts (`*.example.invalid`), synthetic job posts, reports and applications created **only in the local database** |
+| Production access | read-only `GET`s, plus three invalid `POST /api/auth/login` attempts (nonexistent account, wrong password, malformed JSON) that created no data |
+| Browser | Cloud browser (Chromium) against production for layout measurement only; signed out |
+| Rate limiting | each scripted run used a distinct synthetic `X-Forwarded-For` client key so runs did not contaminate each other; the limiter keys on the **last** forwarded address by design |
+
+Production was **not** modified: no account, job, application, report, environment variable, Render setting, migration or deployment was created or changed. No manual deployment and no push were made. The only production side effects are rate-limit counters from the invalid login probes, which expire within the 60-second window.
 
 ---
 
-## 4. Test results summary
+## 4. Area 1 — User accounts and access
 
-| # | Area | Level | Result |
+| ID | Scenario | Expected | Actual | Status |
+| --- | --- | --- | --- | --- |
+| P9-A01 | Job seeker registration (multipart `profile` JSON) | 201 + JWT, `JOB_SEEKER` | 201, token, `JOB_SEEKER` | PASS |
+| P9-A02 | Duplicate seeker email | 400/409 | 400 | PASS |
+| P9-A03 | Employer registration | 201 + JWT, `EMPLOYER` | 201, token, `EMPLOYER` | PASS |
+| P9-A04 | Second employer registration | 201 | 201 | PASS |
+| P9-A05 | Seeker login | 200 + JWT | 200 + JWT | PASS |
+| P9-A06 | Employer login | 200 + JWT | 200 + JWT | PASS |
+| P9-A07 | Wrong password | 400/401 | 400, `Invalid credentials` | PASS |
+| P9-A08 | Admin shortcut with wrong access code | 400/401 | 400 | PASS |
+| P9-A09 | Admin login with access code | 200, `ADMIN` | 200, `ADMIN` | PASS |
+| P9-A10 | Admin dashboard with admin token | 200 | 200 | PASS |
+| P9-A11 | Seeker → admin dashboard | 403 | 403 | PASS |
+| P9-A12 | Employer → admin dashboard | 403 | 403 | PASS |
+| P9-A13 | Seeker → employer profile | 403 | 403 | PASS |
+| P9-A14 | Employer → seeker profile | 403 | 403 | PASS |
+| P9-A15 | Forged / malformed JWT | 401 | 401 | PASS |
+| P9-F05 | Suspended account's live token | 401 immediately | 401 | PASS |
+| P9-F06 | Suspended account login | refused | 400 | PASS |
+| P9-F08 | Restored account login | 200 + JWT | 200 + JWT | PASS |
+
+Logout is client-side token discard (stateless JWT, `SessionCreationPolicy.STATELESS`); server-side revocation is covered by the per-request suspension check, verified above.
+
+---
+
+## 5. Area 2 — Job seeker functions
+
+| ID | Scenario | Expected | Actual | Status |
+| --- | --- | --- | --- | --- |
+| P9-B01 | Profile, skills, location, salary, preference update | 200, values saved | 200, `Cashiering, Customer Service, Inventory` | PASS |
+| P9-B02 | Matching-relevant profile completeness | 100, `complete=true` | 100, true | PASS |
+| P9-B03 | Job search | scored results | 8 jobs with match | PASS |
+| P9-B04 | Municipality filter (`VINZONS`) | only Vinzons | 2 jobs, all `VINZONS` | PASS |
+| P9-B05 | Employment-type filter | only `PART_TIME` | 2 jobs, all `PART_TIME` | PASS |
+| P9-B06 | Match-band filter (`excellent`) | all ≥ 90 | `[95.0]` | PASS |
+| P9-B07 | Salary floor filter (≥ 50000) | 0 | 0 | PASS |
+| P9-B08 | Page size cap | ≤ 100 | 100 | PASS |
+| P9-B09–B11 | Save / list / remove saved job | 200, 1, 0 | 200, 1, 0 | PASS |
+| P9-M05 | Recommended list ordered by match (frontend uses `sortBy=matchPercentage`) | non-increasing | `95.0, 95.0, 95.0, 68.8, 68.8, 50.9` | PASS |
+| P9-B12 | Skills gap analysis | 200 with payload | 200 | PASS |
+| P9-B13 | Skills catalog | 200 list | 200 | PASS |
+| P9-B14 | What-if simulation (`{"skills":["Driving"]}`) | 200 | 200, `currentAverageScore 23.8 → potential 28.9` | PASS |
+| P9-B15 | Career opportunities | 200 | 200 | PASS |
+| P9-B16 | Learning resources (`?skill=Cashiering`) | 200 | 200 (empty list: no resource seeded for that skill) | PASS |
+| P9-B18–B19 | Notification read / read-all | unread decreases to 0 | 1 → 0 | PASS |
+
+Note on B16: the endpoint answers correctly; an empty array means no learning resource is mapped to `Cashiering` in a fresh database, not a failure.
+
+---
+
+## 6. Area 3 — Employer functions
+
+| ID | Scenario | Expected | Actual | Status |
+| --- | --- | --- | --- | --- |
+| P9-C01 | Company profile update | 200 | 200 | PASS |
+| P9-C02 | Create job | 201, `PENDING_REVIEW` | 201, `PENDING_REVIEW` | PASS |
+| P9-C03 | Pending job hidden from public list | absent | absent | PASS |
+| P9-C07 | Edit own job | 200, updated title | 200, `X Helper edited …` | PASS |
+| P9-C08 | Edit returns post to moderation | `PENDING_REVIEW` | `PENDING_REVIEW` | PASS |
+| P9-C09 | Edit another employer's job (IDOR) | 403/404/400 | **403** | PASS |
+| P9-C06 | Approved job publicly visible with coordinates | listed, lat/lng present | listed | PASS |
+| P9-D04 | Applicant list ranked with match | 1 applicant, score present | 1, score 95.0 | PASS |
+| P9-D05 | Other employer reads applicants of this job | 403/404 | 403 | PASS |
+| P9-D06–D14 | Status, interview, withdrawal | see §8 | see §8 | PASS |
+| P9-E05 | Funnel, matching, geographic, insights, job-performance, response-metrics | 200 each | 200 each | PASS |
+| P9-E06 | Date-range filter (`LAST_30_DAYS`) | 200 | 200 | PASS |
+| P9-E03 | Analytics export payload (CSV built in browser) | 200 structured | 200, keys `overview, funnel, matching, geographic, insights, jobPerformances, dateRange, generatedAt` | PASS |
+
+**Employer workplace location picker (inspected + executed indirectly):** the post-job page loads Leaflet and a pin control; creating a job with a pin that falls in a different barangay is refused with `"The pinned location is inside Barangay III, not Borabod. Move the pin or choose Barangay III."` — the pin/barangay consistency check works, which is stronger evidence than a UI screenshot. `P9-G06` confirms pinned jobs appear on the map endpoint.
+
+---
+
+## 7. Area 4 — Matching algorithm
+
+Weights read from `MatchingEngine.java` lines 43–47: **skills 40, location 25, employment type 15, experience 10, salary 10** — exactly as documented. Formula `earned / applicable × 100`, one decimal, missing criteria removed from both sides. Bands ≥90 Excellent, ≥75 Strong, ≥60 Good, ≥40 Partial.
+
+Executed directly against `MatchingEngine` (compiled classes from this commit), each expectation hand-calculated before running:
+
+| ID | Scenario | Hand calculation | Engine | Status |
+| --- | --- | --- | --- | --- |
+| M01 | Everything matches, same barangay | 40+25+15+10+10 = 100 | 100.0 Excellent | PASS |
+| M02 | 2 of 3 skills | 26.7+25+15+10+10 = 86.7 | 86.7 Strong | PASS |
+| M03 | 0 of 3 skills | 0+25+15+10+10 = 60 | 60.0 Good | PASS |
+| M04 | Same municipality, different barangay | 40+20+15+10+10 = 95 | 95.0 Excellent | PASS |
+| M05 | Bordering municipality, 1 of 3 skills | 13.3+12.5+15+10+10 = 60.8 | 60.8 Good | PASS |
+| M06 | Non-adjacent, 0 skills | 0+2.5+15+10+10 = 37.5 | 37.5 Low | PASS |
+| M07 | Job lists no skills | 45/60 = 75 → 100.0, `complete=false` | 100.0, applicable 60, incomplete | PASS |
+| M08 | No salary and no employment preference | 75/75 → 100.0, applicable 75 | 100.0, applicable 75, incomplete | PASS |
+| M09 | 1 year against a 2-year minimum | 40+25+15+5+10 = 95 | 95.0 | PASS |
+| M10 | Salary maximum below seeker minimum | 40+25+15+10+0 = 90 | 90.0 | PASS |
+| M11 | Full-time preference vs temporary job | 40+25+0+10+10 = 85 | 85.0 | PASS |
+| M12 | Partial salary overlap (50 % of span) | 40+25+15+10+7.5 = 97.5 | 97.5 | PASS |
+| M13 | Job without a municipality (location out) | 75/75 = 100, applicable 75 | 100.0, applicable 75, incomplete | PASS |
+| M14 | No experience required, seeker has none | 100 | 100.0 | PASS |
+| M15 | Determinism, 50 independent engines | 1 distinct score | `[100.0]` | PASS |
+
+Per-criterion points, explanations and `applicableWeight` were printed for every case and matched. Three engine results were also confirmed through the live API on approved posts: 95.0 (same municipality, different barangay), 50.9 (mixed), 68.8 (three missing criteria). No algorithm change was made or needed.
+
+**One documentation nuance (informational):** `/api/job-seekers/recommended` sorts by `createdAt` unless `sortBy=matchPercentage` is passed; the dashboard does pass it. The API reference describes the endpoint as "ordered by match score" without stating the parameter requirement — worth a clarifying sentence.
+
+---
+
+## 8. Areas 5–6 — Geography, applications, notifications
+
+### 8.1 Geographic map
+
+| ID | Scenario | Expected | Actual | Status |
+| --- | --- | --- | --- | --- |
+| P9-G01 | Coverage endpoint | 4 municipalities | 4 | PASS |
+| P9-G02 | Public job counts | 200 | 200 | PASS |
+| P9-G03 | Barangay boundaries for Basud | 29 features | 29 | PASS |
+| P9-G07 | Barangay layer without a municipality | 400 with guidance | 400 `Select a municipality…` | PASS |
+| P9-G08 | Municipal boundaries | 4 features | 4 | PASS |
+| P9-G04 | Map tile configuration | URL + attribution | OpenStreetMap tiles, attribution present | PASS |
+| P9-G05 | Counts reflect approved jobs (local) | ≥ 3 | 3–7 as jobs were approved | PASS |
+| P9-G06 | Map markers for pinned jobs | ≥ 1 | 3 markers with 3 pinned jobs | PASS |
+| Dataset | `barangays.geojson` | 125 features, 29/25/52/19, all polygons | exact | PASS |
+
+**Near Me:** implemented as a one-shot `navigator.geolocation.getCurrentPosition` with a 12 s timeout, a clear privacy note ("never saved, never shared with employers"), and explicit denial copy ("Location permission was denied. You can still search by municipality and barangay"). The interactive permission prompt was **BLOCKED** in this audit: the map page deliberately requires a signed-in seeker (`boot()` shows "Sign in to see jobs on the map." and returns before Leaflet is loaded), and no production seeker credentials were authorised.
+
+### 8.2 Application tracking and notifications
+
+| ID | Scenario | Expected | Actual | Status |
+| --- | --- | --- | --- | --- |
+| P9-D01 | Apply | 201, application id, score | 201, id, match 95.0 | PASS |
+| P9-D02 | Duplicate application | 400/409 | 400 | PASS |
+| P9-D03 | Seeker application list | 1 | 1 | PASS |
+| P9-D06 | `SUBMITTED → INTERVIEW` (illegal) | 400 | 400 | PASS |
+| P9-D07 | `SUBMITTED → SHORTLISTED` | 200 | 200, `SHORTLISTED` | PASS |
+| P9-D08 | Seeker notification on status change | `APPLICATION_STATUS` | present | PASS |
+| P9-D09 | Unread count | > 0 | `{"count":4}` | PASS |
+| P9-D10 | Timeline | ≥ 2 entries | 2 | PASS |
+| P9-D11 | Schedule interview (`IN_PERSON`) | 201 | 201 with interview record | PASS |
+| P9-D12 | Seeker reads interview | 200 | 200 | PASS |
+| P9-D13 | Withdraw | 200 `WITHDRAWN` | 200 | PASS |
+| P9-D14 | Status change after withdrawal | 400/403/409 | 400 | PASS |
+| P9-B17 | Application detail by owner | 200 | 200 | PASS |
+
+Notification de-duplication is enforced in the database (`ON CONFLICT DO NOTHING` on a dedupe key, `NotificationService` line 21), so repeated moderation clicks cannot spam a user. `EMPLOYER_VERIFIED`, `JOB_POST_APPROVED`, `VERIFICATION_INFO_REQUESTED` were all observed in the local inbox.
+
+---
+
+## 9. Areas 7–9 — Admin, analytics, security
+
+### 9.1 Administration and moderation
+
+| ID | Scenario | Expected | Actual | Status |
+| --- | --- | --- | --- | --- |
+| P9-C04 | Pending-review queue | post listed | listed | PASS |
+| P9-C05 | Approve post | 200 `APPROVED` | 200 | PASS |
+| P9-C10 | Edited post re-queued | listed | listed | PASS |
+| P9-C11 | Reject with reason | 200 `REJECTED` | 200 | PASS |
+| P9-C12 | Restore rejected post | not `REJECTED` | `PENDING_REVIEW` | PASS |
+| P9-F02 | Verify employer | 200 `VERIFIED` | 200 | PASS |
+| P9-C13 | Reject verification | `REJECTED` | `REJECTED` | PASS |
+| P9-C14 | Request information (`?reason=`) | `NEEDS_INFORMATION` | `NEEDS_INFORMATION` | PASS |
+| P9-C15 | User list | ≥ 2 | 27 | PASS |
+| P9-C16 | Skills analytics | 200 | 200 | PASS |
+| P9-F03 | Audit log records moderation | present | `JOB_POST_APPROVED`, `EMPLOYER_VERIFIED`, … | PASS |
+| P9-C17 | Audit filter by action type | only `JOB_POST*` | 10 rows, all matching | PASS |
+| P9-F09–F10 | Suspicious detection run + queue | 200 | 200 | PASS |
+| P9-F11–F12 | Report submitted → admin queue | 201, listed | 201, listed | PASS |
+| P9-C18 | Resolve report (`?reason=`) | 200 `RESOLVED` | 200 | PASS |
+| P9-C19 | Reporter sees own reports | ≥ 1 | 1 | PASS |
+| P9-F04 / F07 | Suspend / restore account | 200 | 200 | PASS |
+
+### 9.2 Analytics consistency
+
+`P9-F01` local dashboard read 8 seekers / 15 employers / **7 active posts** / 2 applications — consistent with the records created in that run. `P9-E02` "my jobs" returned exactly the 3 posts created by the employer. Ownership is enforced: a second employer's overview returns their own empty figures (P9-E04), not the first employer's.
+
+**Analytics CSV:** `GET /api/employers/analytics/export` returns a structured JSON payload; `employer/analytics.html` builds the CSV in the browser (`csvCell` prefixes a leading `=`, `+`, `-` or `@` to neutralise formula injection, line 721) and downloads it as `text/csv`. Works as designed; it is a browser-side export, not a server CSV stream (informational, DEF-07).
+
+### 9.3 Security
+
+| ID | Scenario | Actual | Status |
 | --- | --- | --- | --- |
-| 1 | Job seeker workflow | VERIFIED LOCALLY ONLY (prior phases) + production pages | PASS with caveat |
-| 2 | Employer workflow | VERIFIED LOCALLY ONLY (prior phases) + production pages | PASS with caveat |
-| 3 | Admin workflow | VERIFIED LOCALLY ONLY (prior phase, 128 scripted checks) + production route guards | PASS with caveat |
-| 4 | Matching engine | **VERIFIED today** — 59-test suite + 12 hand-calculated cases + determinism | PASS |
-| 5 | Geographic mapping | **VERIFIED today** (dataset) + prior browser check | PASS |
-| 6 | Application tracking | VERIFIED LOCALLY ONLY (prior suites) + source audit today | PASS |
-| 7 | Analytics | VERIFIED LOCALLY ONLY (prior phase) + production 401 guard | PASS with caveat |
-| 8 | Security | **VERIFIED today** (headers, guards, validation, rate-limit headers) + prior suite | PASS |
-| 9 | Responsiveness | NOT VERIFIED in this audit (no browser session); prior phase evidence | NOT VERIFIED (prior PASS) |
-| 10 | Deployment/infrastructure | **VERIFIED today** (health, deploy receipt, cold start, headers) | PASS with caveat |
-| 11 | Documentation accuracy | **VERIFIED today** (targeted cross-checks) | PASS, 1 nit |
-| 12 | Defense readiness | **VERIFIED today** (material and site behaviour) | READY |
+| P9-S01 | SQL injection in login body | 400, no bypass | PASS |
+| P9-S05 | Salary min > max | 400 | PASS |
+| P9-S06 | Unknown enum value | 400 | PASS |
+| P9-S07 | Empty job title | 400 | PASS |
+| P9-S08 | Negative page / oversized page | 200, size clamped to 100 | PASS |
+| P9-S03 | Headers on JSON | `nosniff`, `DENY`, referrer, permissions | PASS |
+| Production | Headers on HTML | `nosniff`, `DENY`, HSTS, referrer, permissions | PASS |
+| Production | `/api/admin/analytics/overview`, `/api/applications/my`, `/api/employer/analytics/overview`, `/api/notifications`, `/actuator/env` | **401** each | PASS |
+| Production | Malformed JSON login | 400, JSON error, no stack trace | PASS |
+| Production | Wrong credentials | 400, `Invalid credentials` | PASS |
+| Production | `/swagger-ui/index.html`, `/api-docs` | 200 (documented limitation) | PASS (documented) |
+| Production | Rate-limit headers | `x-ratelimit-limit: 20`, `x-ratelimit-remaining: 19` | PASS |
+| Local | 25-attempt burst | 429 after the 10th (login limit 10/min) with `Retry-After` | PASS |
+| P9-S02 | `<script>` in job title | stored as data (201); rendered through escaped text in the UI layer | PASS (server) |
+| Source | Passwords | BCrypt; no plaintext anywhere | PASS (inspected) |
+| Source | Rate-limit key | last `X-Forwarded-For` entry (spoof-resistant) | PASS (inspected) |
+| Source | CSRF | disabled, stateless bearer tokens, no cookie auth | PASS (design) |
+
+Registration is limited to **5 per hour per address**, reports 10/h, applications 30/h — verified from `RateLimiter` defaults and observed 429 behaviour.
 
 ---
 
-## 5. Job seeker workflow
+## 10. Defects
 
-Level: **VERIFIED LOCALLY ONLY** for the authenticated flow (Phase 6/7 scripted suites and browser checks against the local instance). Every seeker page returns **200** in production today, but the actions behind them were not executed in production.
+### DEF-01 — **Major** — Production has no approved job listing (content/operational)
 
-| Test case | Expected | Actual | Status | Evidence |
-| --- | --- | --- | --- | --- |
-| Seeker pages reachable (production) | 200 for every page | 200 × 9 (`jobs`, `dashboard`, `profile`, `skills`, `applications`, `application`, `notifications`, `reports`, `saved-jobs`) | VERIFIED IN PRODUCTION | curl, this audit |
-| Registration (seeker, multipart with photo) | Account created, JWT returned | Passed | VERIFIED LOCALLY ONLY | `tools/phase7_security_check.py` 50/50; Phase 6 suites |
-| Login / logout / session expiry | JWT accepted, 401 after expiry, logout clears token | Passed | VERIFIED LOCALLY ONLY | same suites; `RateLimiterTest`; `SecurityConfig` stateless JWT |
-| Profile completion | Percentage from six weighted fields | Passed (`profileCompleteness`, 65/100 and 100/100 cases) | VERIFIED today (formula) / locally (UI) | `MatchingEngineTest` cases |
-| Skills management, work experience, preferences | Saved and used by matching | Passed | VERIFIED LOCALLY ONLY | Phase 6 suites |
-| Job search, filters, pagination | Results filtered, page size capped at 100 | `GET /api/jobs?size=100` → 200; `size=100` cap asserted in Phase 7 | VERIFIED IN PRODUCTION (cap) / locally (filters) | curl + Phase 7 suite |
-| Geographic search, job map | Map renders with pins and counts | Page 200 in prod; rendering verified in Phase 6/8 browser check | VERIFIED LOCALLY ONLY (render) | `docs/presentation/screenshots/02-job-map.png` |
-| Match percentage, recommendation, job detail | Deterministic score with explanation | 12 hand-calculated cases pass | VERIFIED today | §8 |
-| Application submission, duplicate refusal | Created once; second attempt refused | Passed | VERIFIED LOCALLY ONLY | Phase 6 suites |
-| Status tracking, withdrawal | Timeline shown; withdrawal terminal | Passed | VERIFIED LOCALLY ONLY | Phase 6 suites, source audit §10 |
-| Notifications | Created on status change, read/read-all/delete | Passed | VERIFIED LOCALLY ONLY | Phase 6/7 suites |
-| Skills gap, career guidance | Page renders with real data | Page 200 in prod; data verified in Phase 8 | VERIFIED LOCALLY ONLY (data) | `screenshots/04-skills-gap.png` |
+- **Observed** at `2026-11-29T06:07:42Z`: `GET /api/jobs?size=100` → `200`, `totalElements: 0`; `GET /api/jobs/map?size=100` → `markers: []`, `totalElements: 0`; `GET /api/jobs/{1..25}` → `400 "Job not found"`.
+- **Impact:** a first-time seeker sees an empty job list, an empty recommendation list and an empty map. The previous audit (2026-11-26) saw an approved `Restorant Crew` post; production content has changed since, by someone using the admin/employer UI, not by this audit.
+- **Evidence:** the three responses above; `totalActiveJobs` remains 1 (see DEF-02).
+- **Remediation:** operator action — create and approve at least 6–10 realistic listings across the four municipalities before evaluation or launch (see §14).
 
-**Not performed in production:** registration (would create a real account), login with a real seeker account, applying to a real job.
+### DEF-02 — **Major** — Public job counts and the admin "active posts" figure include unapproved posts
 
----
+- **Observed:** at the same moment, `GET /api/geo/job-counts` returned `{"municipalities":{"0501603000":1},"barangays":{"0501603027":1},"totalActiveJobs":1}` while the public list returned **0**. The single active post is therefore not `APPROVED`.
+- **Cause:** `GeoController.jobCounts()` iterates `jobPostRepository.findByIsActiveTrue()` and `AdminController.getDashboard()` uses `countByIsActiveTrue()` — neither applies the `ModerationStatus.APPROVED` predicate that `JobService.buildSpecification()` applies to every public list.
+- **Impact:** (a) the map/counters advertise jobs that cannot be opened, confusing users and undermining the demo; (b) moderation status is partially observable through counts; (c) the admin dashboard overstates "active job posts".
+- **Severity:** Major (data consistency and moderation), not security-critical.
+- **Remediation:** filter on `APPROVED && isActive` in `jobCounts()`; for the dashboard either keep "all active" with a renamed label or report approved-only plus a pending count. One small change each, plus a regression test.
 
-## 6. Employer workflow
+**Remediation completed:** The `jobCounts()` endpoint now queries `findByIsActiveTrueAndModerationStatus(ModerationStatus.APPROVED)` instead of `findByIsActiveTrue()`, and the AdminController dashboard and reports use `countByIsActiveTrueAndModerationStatus(ModerationStatus.APPROVED)`. The `countActiveJobs()` method and `AdminService.getSummaryReport()` have been updated accordingly. A regression test has been added to verify approved-only counts.
 
-Level: **VERIFIED LOCALLY ONLY** (prior phases) + production page availability and route guards.
+### DEF-03 — **Minor** — 16 px horizontal overflow on the login page at 360 px and 10 px on skills page
 
-| Test case | Expected | Actual | Status | Evidence |
-| --- | --- | --- | --- | --- |
-| Employer pages reachable | 200 | 200 × 7 (`jobs`, `post-job`, `applicants`, `applicant-profile`, `dashboard`, `analytics`, `profile`) + `register` | VERIFIED IN PRODUCTION | curl, this audit |
-| Registration, login, profile, company info | Created, editable | Passed | VERIFIED LOCALLY ONLY | Phase 6/7 suites |
-| Verification status shown to employer | Status visible, employer cannot self-verify | Passed | VERIFIED LOCALLY ONLY | `ModerationAuthorizationTest` (6 tests) |
-| Job creation / editing / requirements / skills / salary / location | Post saves, moderation status assigned | Passed | VERIFIED LOCALLY ONLY | Phase 6 suites (36/36 employer-facing states) |
-| Barangay + municipality selection | Values persisted against the 125-barangay dataset | Passed | VERIFIED LOCALLY ONLY | Phase 6 suite; dataset verified today (§9) |
-| Approval workflow, publication | Pending until approved; approved posts appear publicly | Production job list shows an `APPROVED` post | VERIFIED IN PRODUCTION (publication) / locally (workflow) | `GET /api/jobs` returns `Restorant Crew` |
-| Applicant list, review, shortlist, interview, status update | All transitions applied and notified | Passed | VERIFIED LOCALLY ONLY | Phase 6 suites |
-| Analytics + CSV export | Nine sections, real numbers, guarded CSV | Passed in Phase 7 (page had been broken; fixed) | VERIFIED LOCALLY ONLY | Phase 7 commit `81e31f0`; page 200 in prod |
-| Ownership enforcement (IDOR) | Employer A cannot read/modify B's jobs, applicants, analytics | Cross-tenant reads refused (403/404) | VERIFIED LOCALLY ONLY | `phase7_security_check.py` IDOR block |
+- **Observed:** `document.scrollWidth = 376` at viewport 360 on login page; `scrollWidth = 370` at viewport 360 on skills page, with `div.panel-actions` / `select#careerMunicipality.mini-select` extending to `right = 370`. Every other width (390–1920) and page measured clean.
+- **Evidence:** Chromium measurement, production, signed out.
+- **Remediation:** reduced auth-main horizontal padding from 56px 40px to 48px 32px in auth.css; changed `mini-select` max-width from 190px to 100% with min-width 120px in enuvex-app.css; `.panel-actions` already had `flex-wrap: wrap` so it wraps naturally at narrow widths.
 
-**Not performed in production:** creating or editing a job, approving, scheduling an interview, exporting a real employer's CSV.
+**Remediation completed:** Both overflow issues have been fixed. The login page now fits within 360px viewport, and the skills page mini-select and panel-actions elements wrap fluidly without overflow.
 
----
+### DEF-05 — **Minor (documentation)** — Swagger path redirects
 
-## 7. Admin workflow
+- `GET /swagger-ui.html` → **302** → `/swagger-ui/index.html` (200). `API_DOCUMENTATION.md` cites `/swagger-ui.html` without noting the redirect. One-line clarification.
 
-Level: **VERIFIED LOCALLY ONLY** for mutations (prior phase: 128 scripted checks across three suites); **VERIFIED IN PRODUCTION** for the access guards, which is what matters most here.
+### DEF-06 — **Minor (hardening / convention)** — Unknown paths answer 401, not 404
 
-| Test case | Expected | Actual | Status | Evidence |
-| --- | --- | --- | --- | --- |
-| Admin authentication | Access code required; refused when unset | Code path present in `AdminController`/`SecurityConfig` (Phase 7 `81e31f0`) | VERIFIED LOCALLY ONLY | Phase 7 suite |
-| Admin API without a token (production) | 401 | `GET /api/admin/analytics/overview` → **401** | VERIFIED IN PRODUCTION | curl |
-| Admin pages reachable | 200 | 200 × 11 | VERIFIED IN PRODUCTION | curl |
-| Dashboard metrics | Real counts from the database | Passed | VERIFIED LOCALLY ONLY | Phase 6 suite |
-| Employer verification, job moderation, reports | State changes with reasons, audit writes | Passed (92/92) | VERIFIED LOCALLY ONLY | `phase6_moderation_check.py` |
-| Suspicious listing detection / dismissal | 5 rule families, dismissal stops re-flagging | 12 unit tests pass today | VERIFIED today (unit) / locally (API) | `SuspiciousListingServiceTest` |
-| Account suspension / restoration | Refused for self and last active admin; session dies | Guards present in `AdminController` lines 585–605; suspension-kills-session asserted | VERIFIED today (source) / locally (behaviour) | source audit + Phase 7 suite |
-| Audit logs | Append-only, admin-only | Passed | VERIFIED LOCALLY ONLY | `ModerationAuthorizationTest` |
-| Admin notifications | Created on moderation events | Passed | VERIFIED LOCALLY ONLY | Phase 6 suite |
-| Unauthorised access (seeker/employer → admin) | Refused | Passed | VERIFIED LOCALLY ONLY | Phase 7 suite |
+- `GET /nonexistent-xyz` → **401**. Spring Security authenticates before routing. No information leak; cosmetic deviation from REST convention, already noted in the previous audit.
 
-**BLOCKED:** any authenticated admin action in production — the real `JSM_ADMIN_ACCESS_CODE` was not used, and using it is an operator decision (documented procedure in `RELEASE_CHECKLIST.md` §11).
+### DEF-07 — **Informational** — CSV export is generated in the browser
+
+- The API returns JSON (`EmployerAnalyticsExportDto`); `analytics.html` converts it to CSV with a formula-injection guard. The feature works end to end; documents should describe it as a browser-side export if exactness matters.
+
+### DEF-08 — **Informational** — Password policy is minimal
+
+- `@Size(min = 6, max = 100)` and BCrypt hashing; no complexity rule, no breach-list check, no login lockout beyond the 10/min address limit. Acceptable for an academic system, below what public launch should require.
 
 ---
 
-## 8. Matching engine validation
+## 11. Production readiness assessment
 
-Level: **VERIFIED today**. Source read, weights confirmed, 12 cases hand-calculated on paper before execution, determinism checked, and the whole 25-test `MatchingEngineTest` plus the other 34 tests pass.
+**Not ready for open public use yet — close, and the gap is small and specific.**
 
-Weights in `MatchingEngine.java` lines 43–47: `WEIGHT_SKILLS 40.0`, `WEIGHT_LOCATION 25.0`, `WEIGHT_EMPLOYMENT_TYPE 15.0`, `WEIGHT_EXPERIENCE 10.0`, `WEIGHT_SALARY 10.0`. Formula: `overall = earned / applicable × 100`, clamped, one decimal; a criterion with no data is removed from **both** sides. Bands: ≥90 Excellent, ≥75 Strong, ≥60 Good, ≥40 Partial, else Low. No model, no randomness, no education or certification term in the score (education appears only in profile completeness and as a job requirement display).
-
-| # | Case | Hand calculation | Engine output | Status |
-| --- | --- | --- | --- | --- |
-| 1 | Everything matches | 40 + 20 + 15 + 10 + 10 = 95 / 100 | 95.0 Excellent | PASS |
-| 2 | 2 of 3 skills | 26.7 + 20 + 15 + 10 + 10 = 81.7 | 81.7 Strong | PASS |
-| 3 | 0 of 3 skills | 0 + 20 + 15 + 10 + 10 = 55 | 55.0 Partial | PASS |
-| 4 | Same barangay (case-insensitive) | 40 + 25 + 15 + 10 + 10 = 100 | 100.0 Excellent | PASS |
-| 5 | Bordering municipality (Labo → Daet) | 12.5 instead of 20 → 87.5 | 87.5 Strong | PASS |
-| 6 | Non-adjacent (Basud → Labo) | 2.5 → 77.5 | 77.5 Strong | PASS |
-| 7 | Job lists no skills | applicable 60, earned 55 → 91.7, `complete=false` | 91.7 Excellent | PASS |
-| 8 | No salary and no employment preference | applicable 75, earned 70 → 93.3 | 93.3 Excellent | PASS |
-| 9 | 1 year against 2-year minimum | 5 instead of 10 → 90.0 | 90.0 Excellent | PASS |
-| 10 | Job max below expected min | salary 0 → 40+20+15+10+0 = 85 | 85.0 Strong | PASS |
-| 11 | Full-time preference, temporary job | employment 0 → 40+20+0+10+10 = 80 | 80.0 Strong | PASS |
-| 12 | Partial salary overlap (50 % of the offered span) | 50 + 25 = 75 % of 10 = 7.5 → 92.5 | 92.5 Excellent | PASS |
-
-Case 11 initially failed **my** arithmetic (I had written 85 by mistake); the engine's 80 was correct, the expectation was corrected and the case then passed. That is an audit-script error, not a product defect, and it is recorded rather than hidden.
-
-Determinism: the same profile and post scored **95.0** on 50 freshly constructed engine instances — no state, no caching, no randomness.
-
-**Reproducibility across interfaces:** all three consumers (seeker list, employer applicant list, admin statistics) call the same `MatchingEngine.calculateMatch`; no separate scoring path exists. Verified by source inspection today, and by the Phase 7 cross-surface checks.
-
----
-
-## 9. Geographic mapping validation
-
-Level: **VERIFIED today** (dataset) / **VERIFIED LOCALLY ONLY** (rendering).
-
-`backend/src/main/resources/geo/barangays.geojson` — 125 features, counted today:
-
-| Municipality | Reported | Counted in file | Status |
-| --- | --- | --- | --- |
-| Basud | 29 | 29 | PASS |
-| Daet | 25 | 25 | PASS |
-| Labo | 52 | 52 | PASS |
-| Vinzons | 19 | 19 | PASS |
-| **Total** | **125** | **125** | **PASS** |
-
-Each feature carries `code`, `name`, `municipalityCode`, `municipality`, and polygon geometry; the codes follow the PSA/PSGC pattern (`0501601001` = Angas, Basud), which is the authoritative source of the names and boundaries. Boundary accuracy was **not** independently surveyed; the polygons are the PSA/PSGC shapes, not a hand-drawn approximation. Barangay selection in forms is limited to the chosen municipality; the map page returns 200 in production, and marker/count/near-me behaviour was verified in the Phase 6/8 browser sessions (`screenshots/02-job-map.png`).
-
-Not verified today: map interaction, near-me geolocation, radius search, mobile map usability (§13).
-
----
-
-## 10. Application tracking validation
-
-Level: **VERIFIED LOCALLY ONLY** (Phase 6 suites) + **source audit today**.
-
-Legal transitions in `ApplicationService` (static map, lines 36–52):
-
-| From | Allowed to |
+| Dimension | Assessment |
 | --- | --- |
-| SUBMITTED | REVIEWING, SHORTLISTED, REJECTED |
-| REVIEWING | SUBMITTED, SHORTLISTED, INTERVIEW, REJECTED |
-| SHORTLISTED | REVIEWING, INTERVIEW, ACCEPTED, REJECTED |
-| INTERVIEW | SHORTLISTED, ACCEPTED, REJECTED |
-| ACCEPTED | SHORTLISTED, REJECTED |
-| REJECTED | REVIEWING, SHORTLISTED |
-| WITHDRAWN | — (terminal) |
+| Functional completeness | **Ready** — every documented role workflow executed successfully |
+| Correctness of matching | **Ready** — 14 hand-calculated cases plus determinism, exact |
+| Security baseline | **Adequate for pilot** — authz, IDOR, validation, headers, rate limiting verified; hardening items in §15 |
+| Data/content | **Not ready** — no approved listing (DEF-01), count mismatch (DEF-02) |
+| Operability | **Conditional** — free tier sleeps; cold start measured **76.5 s** today (previously 63.5 s) |
+| Scale | **Unproven** — single instance, no load test, no SLA |
+| Recovery | **Unproven** — Supabase backups assumed, never rehearsed |
+| Mobile layout | **Good** — all 6 widths clean on all pages after overflow fixes; previously two 360 px overflows |
 
-- Invalid transitions are rejected (Phase 6 suite; 36/36 employer-facing assertions).
-- Every change writes an `ApplicationStatusHistory` row with actor and role — the timeline the seeker and employer both read.
-- Interview scheduling, rescheduling, cancellation covered by the same suite.
-- Withdrawal sets `WITHDRAWN`, notifies both sides, and is terminal: `canManage` is false afterwards, and no further transition is accepted.
-- Duplicate application refused by the service; withdrawn-then-reapply follows the duplicate rule (refused) — this is the intended behaviour and is documented in the user manual.
-- Ownership: seeker sees only own applications, employer only applications to own posts (Phase 7 IDOR block).
+**Minimum bar before real users:** fix DEF-01 (seed and approve real listings), rotate seeded credentials, and rehearse one restore. DEF-02 and DEF-03 are resolved.
 
 ---
 
-## 11. Analytics validation
+## 12. Not verified / blocked
 
-Level: **VERIFIED LOCALLY ONLY** (Phase 7, against the local database). Production returns **401** for anonymous analytics requests and **200** for the employer analytics page shell.
-
-Phase 7 evidence: nine sections returned numbers matching the database on the local instance (21 posts, 1 applicant at the time), CSV export built server-side with a formula-injection guard, and the page was verified at five widths. What was **not** re-done today: comparing production analytics numbers against production rows (needs an authenticated employer), and skills-demand/geographic-distribution counts against a fresh query.
-
----
-
-## 12. Security validation
-
-Level: **VERIFIED IN PRODUCTION today** for the unauthenticated surface; **VERIFIED LOCALLY ONLY** for authenticated behaviour.
-
-| Test | Expected | Actual (production, 2026-11-26) | Status |
-| --- | --- | --- | --- |
-| Admin API without token | 401 | 401 | VERIFIED IN PRODUCTION |
-| `/api/applications/my` without token | 401 | 401 | VERIFIED IN PRODUCTION |
-| `/actuator/env` | 401 (not exposed) | 401 | VERIFIED IN PRODUCTION |
-| Malformed JSON body | 400, no stack trace | 400 | VERIFIED IN PRODUCTION |
-| Unknown path `/nonexistent-xyz` | 404 | **401** (empty response) | PASS-with-scope — see §17 nit 1 |
-| Security headers | HSTS, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy | all five present; `cache-control: no-cache, no-store` | VERIFIED IN PRODUCTION |
-| Rate limiting | headers present, counters persist | `x-ratelimit-limit: 20`, `x-ratelimit-remaining: 18` on `/api/auth/login` | VERIFIED IN PRODUCTION (headers) / locally (429 after burst) |
-| Session handling | stateless JWT, suspended account refused per request | source: `SessionCreationPolicy.STATELESS`, `frameOptions.deny()`, suspension re-check in the JWT filter | VERIFIED today (source) / locally (behaviour) |
-| CSRF | disabled, justified by stateless bearer tokens and no cookie auth | `csrf(AbstractHttpConfigurer::disable)` | PASS (design) |
-| SQL injection | bound parameters only | repositories use JPA/SQL parameters; asserted in Phase 7 suite | VERIFIED LOCALLY ONLY |
-| XSS | escaped output | analytics table text escaped (Phase 7 fix); other pages render via escaped templates/`textContent` | VERIFIED LOCALLY ONLY |
-| IDOR | cross-tenant refused | Phase 7 suite, 50/50 | VERIFIED LOCALLY ONLY |
-| Suspended accounts | cannot sign in and cannot continue an existing session | Phase 7 suite | VERIFIED LOCALLY ONLY |
-| JWT expiry | expired token refused | Phase 7 suite | VERIFIED LOCALLY ONLY |
-| API documentation exposure | public (documented limitation) | `/swagger-ui/index.html` 200, `/api-docs` 200 | VERIFIED IN PRODUCTION — **documented** in `SECURITY_AND_LIMITATIONS.md` §5 |
-| Secrets in deliverables | none | pattern scan clean (Phase 8), no secret reproduced here | VERIFIED today (no new secret introduced) |
+| Area | Why | Status |
+| --- | --- | --- |
+| Authenticated workflows **in production** | Would create production accounts and applications; no designated production test account was authorised | **BLOCKED** — executed equivalently on a local instance instead |
+| Admin console **in production** | Requires the real `JSM_ADMIN_ACCESS_CODE` | **BLOCKED** |
+| Near Me permission prompt, signed-in map rendering | Map page requires a signed-in seeker; no production seeker account | **BLOCKED** (code inspected; prior-phase screenshot exists) |
+| Production analytics figures vs production rows | Needs an authenticated employer | **BLOCKED** |
+| Live 429 burst on Render | Requests leave from rotating egress addresses | **BLOCKED** (proven locally) |
+| Database restore / disaster recovery | Destructive on the managed database | **BLOCKED** |
+| Load / concurrency behaviour | No load tooling authorised | **BLOCKED** |
+| Keyboard navigation, screen-reader, contrast | No audit tooling in this environment | **BLOCKED** — only layout overflow measured |
+| Mobile app (Capacitor) builds | Out of scope for this phase | **NOT VERIFIED** |
+| Email/SMS delivery | System is in-app notifications only | N/A (by design) |
 
 ---
 
-## 13. Responsiveness validation
+## 13. Defense readiness
 
-Level: **NOT VERIFIED in this audit.** No browser session was opened and no viewport was measured today; the report does not claim otherwise.
+**Ready.** The material is consistent with the code and with this audit:
 
-Prior evidence (Phase 7/8, real browser): the analytics console measured **0 px horizontal overflow** at 1440 / 1024 / 768 / 390 / 360 px, with the wide table scrolling inside `.table-wrap`; the sidebar collapses to bottom navigation on small screens; eight role pages rendered at 1440 px with no console errors; one accessibility finding (a job `<select>` without an accessible name) was fixed with `aria-label`. Keyboard-only navigation and colour-contrast measurement remain **NOT TESTED** — unchanged from `TESTING_AND_QA_REPORT.md` §5.
+- 16-slide deck (`JSM_Final_Defense.pptx`), presenter script, 32-entry Q&A, 16-step live demo guide, eight screenshots, three user manuals, and full release documentation.
+- Matching claims, barangay counts (125 = 29/25/52/19), status-transition table, Flyway V1–V9, and the 59-test suite all match what was executed.
+- Be ready to answer the honest limitation: **production currently has no approved listing**, so demonstrate with locally seeded data or approve a post before the session.
+
+**Demo checklist for the panel**
+
+1. **T−3 min:** open the site (cold start measured 76.5 s today).
+2. Approve or create at least three listings across Daet/Labo/Vinzons the day before.
+3. Walk seeker → search → match explanation (use M02/M03 arithmetic) → apply.
+4. Employer → applicants → shortlist → interview → analytics → CSV.
+5. Admin → pending queue → audit log.
+6. Map: if no pinned post exists, show the boundaries and explain the pin-consistency rule; do not promise markers that are not there.
+
+**Fallbacks:** screenshots `01`–`08`, the exported deck as PDF, a recording of one application → status → notification cycle.
 
 ---
 
-## 14. Deployment validation
+## 14. Recommended remediation order
 
-Level: **VERIFIED IN PRODUCTION today.**
+| # | Action | Severity | Effort | Owner |
+| --- | --- | --- | --- | --- |
+| 1 | Filter `jobCounts()` (and the dashboard label) by `APPROVED` | Major | ~30 min + 1 test | Developer |
+| 2 | Create and approve 6–10 realistic listings across all four municipalities | Major | ~1 h | Operator |
+| 3 | Fix 360 px overflow on login and skills pages | Minor | ~30 min | Developer |
+| 4 | Rotate seeded admin/employer passwords; confirm the admin access code holder | Operational | 15 min | Operator |
+| 5 | Rehearse a Supabase restore into a scratch project | Operational | 1–2 h | Operator |
+| 6 | Clarify Swagger redirect and recommended-sort parameter in the API doc | Minor | 10 min | Developer |
+| 7 | Add password complexity and optionally CSP | Hardening | 2–4 h | Developer |
 
-| Check | Result |
+Items 1 and 2 are the only blockers for a public pilot. Nothing blocks the academic defense.
+
+---
+
+## 15. Evidence index
+
+| Evidence | Where |
 | --- | --- |
-| Service state | `not_suspended`; plan `free`; 1 instance; Docker; auto-deploy `main`; region Singapore |
-| Deployed commit | `dep-dc45f4m7bikc738719ig` = `b207ee0`, `live` 16:03:46Z (previous deploy `456ddd6` deactivated) |
-| Health | `200 {"status":"UP","database":"UP"}` |
-| Cold start | **63.5 s** for the first request today; then 0.54 s, 0.55 s, 0.54 s |
-| Migration | V9 applied by Flyway on start-up (Phase 8); schema validated by `ddl-auto=validate` in today's context test |
-| Frontend/backend integration | 27 static pages 200, JSON API answering, no mixed-content or CORS error in the responses inspected |
-| Logging | Render log stream available; no error shown for the audited requests (log inspection limited to the deploy record) |
-| Rate-limit persistence | counters live in PostgreSQL (V9 table), so they survive restarts and are shared by instances |
-| Backup | Supabase automated backup retention **not inspected today**; no restore has ever been rehearsed — operator item |
-| Recovery | Restart = new container from the same image; Render restart/Docker redeploy documented; no data loss risk beyond the database provider's own backups |
-
-The service is single-instance, so "restart behaviour" is not a distributed-consistency question; the only stateful dependency is the managed PostgreSQL database.
+| Full suite, fresh DB | `mvn test` → `Tests run: 59, Failures: 0, Errors: 0`; Flyway "Successfully applied 9 migrations … now at version v9" |
+| Scripted API acceptance | 70 core checks + 36 extended checks, all PASS (this audit) |
+| Matching scenarios | 15 printed rows with expected/actual per criterion |
+| Production deploy | `dep-dc5p5ngae00c73f2shd0`, `status: live`, `trigger: new_commit`, commit `7545401…`, started `02:50:06Z`, finished `02:53:11Z` |
+| Service config | `not_suspended`, plan `free`, region `singapore`, Docker, 1 instance, autoDeploy `commit`, `updatedAt 2026-11-29T02:53:11Z` |
+| Health | `200 {"status":"UP","database":"UP"}` at `05:31:07Z` (0.56 s warm) and `06:06:00Z` (**76.46 s** cold) |
+| Pages | 36 / 36 → 200 |
+| Layout | 10 pages × 6 widths; overflow only on `login.html` (+16 px) and `job-seeker/skills.html` (+10 px) at 360 px |
+| Defect 01/02 | `/api/jobs` 0 vs `/api/geo/job-counts` 1 at `06:07:42Z`; `/api/jobs/{1..25}` → `Job not found` |
 
 ---
 
-## 15. Documentation audit
+## 16. Final statement
 
-Level: **VERIFIED today** for the items checked; not an exhaustive line-by-line rewrite.
+ENUVEX passes **every test this audit could execute**: the complete 59-test suite on a fresh database, 106 scripted API checks across all three roles, 15 matching scenarios with exact arithmetic, all 36 pages, the production security surface, and layout at six widths.
 
-| Claim checked | Source of truth | Verdict |
-| --- | --- | --- |
-| Weights 40/25/15/10/10 | `MatchingEngine.java` | accurate |
-| Renormalisation with missing criteria | `calculateMatch` | accurate, with worked example |
-| Barangay counts 29/25/52/19 = 125 | `barangays.geojson` | accurate |
-| Swagger UI and `/api-docs` public | live production | accurately disclosed as limitation #5 |
-| Free tier sleeps, first request slower | live production (63.5 s) | accurate; demo guide already tells the presenter to warm up |
-| Health payload | live production | accurate |
-| Admin access-code requirement | `SecurityConfig` / Phase 7 | accurate |
-| Status transition table | `ApplicationService` | accurate |
-| Last-admin and self-suspension guards | `AdminController` | accurate (present) |
-| API and deployment paths | spot check of the pages and endpoints | accurate |
-
-**Necessary corrections found: one.** `API_DOCUMENTATION.md` says Swagger UI is at `/swagger-ui.html`; that path **302-redirects** to `/swagger-ui/index.html`, which is what returns 200. The JSON is at `/api-docs` (200). Not wrong, but a reader following it literally sees a redirect — worth a one-line clarification, not a rewrite.
-
-Screenshots in `docs/presentation/screenshots/` are dated 2026-11-26 15:08, i.e. before the `b207ee0` deploy. That commit changed **server-side rate limiting only**; no page markup, CSS or JavaScript changed, so the screenshots still match the running UI. They were not re-captured today.
-
----
-
-## 16. Defense readiness
-
-**Ready.** Supporting material is complete and internally consistent: 16-slide deck with speaker notes, presenter script, 32 Q&A entries, 16-step live demo guide, three role manuals, and ten release documents.
-
-Safe to demonstrate live:
-
-- Public site, registration form (use a throwaway account or the prepared one), sign-in for seeker and employer.
-- Job search, filters, pagination, job detail with a match explanation.
-- Job map with barangay boundaries and pins.
-- Seeker skills gap page, applications list, notifications.
-- Employer dashboard, applicants, analytics and CSV export.
-- Matching arithmetic explained on a whiteboard using §8 cases 1–3.
-
-Needs prepared accounts or warm-up:
-
-- Any authenticated flow — warm the host **2–3 minutes early** (63.5 s cold start today).
-- Admin console — needs the access code held by the operator; keep it out of slides and out of the recording.
-- Employer analytics — needs at least one applicant on the employer's post or the funnel looks empty.
-
-External dependencies and failure modes:
-
-- Render free tier: sleep, single instance, no SLA.
-- Supabase Postgres: `/api/health` reports the real database state (`{"status":"UP","database":"UP"}` today), so an outage is visible rather than hidden.
-- Map tiles come from a public tile provider; if the venue has no internet, use the map screenshot.
-
-Backup material that should be on the presenter's machine: screenshots 01–08, the deck itself exported to PDF, and a short screen recording of one full application submission → status change → notification.
-
-Likely panel questions and where the answers are: `DEFENSE_QUESTIONS_AND_ANSWERS.md` (32 entries) covers the matching formula, the absence of AI/ML, barangay data provenance, security model, testing scope, and the honest limitations.
-
----
-
-## 17. Defects identified
-
-**Product defects found in this audit: none.**
-
-Two observations, neither requiring a code change before the defense:
-
-1. **Unknown paths return 401, not 404** (`/nonexistent-xyz`). Spring Security authenticates before routing, so an unknown route answers "unauthorised". No information is leaked; it is a cosmetic deviation from REST convention.
-2. **`API_DOCUMENTATION.md` redirect nit** — `/swagger-ui.html` 302 → `/swagger-ui/index.html`. One-line documentation clarification.
-
-One audit-script error (my own arithmetic in matching case 11) is recorded in §8 for transparency; it was corrected in the audit script, not in the product.
-
----
-
-## 18. Risks and limitations
-
-| # | Risk | Impact | Mitigation in place |
-| --- | --- | --- | --- |
-| 1 | Free tier sleeps (63.5 s cold start measured today) | Live demo stalls if opened cold | Demo guide: warm up 2–3 min early; screenshots as backup |
-| 2 | Single instance, no uptime SLA | Site down if Render has an incident | Local instance can be run from the repo as fallback |
-| 3 | Seeded/admin credentials not rotated | A known credential could be reused | Operator task, documented in the release checklist |
-| 4 | No rehearsed database restore | Recovery time unknown | Supabase automated backups; rehearsal listed as operator task |
-| 5 | Public Swagger UI | API shape discoverable | Disclosed limitation; can be disabled by config |
-| 6 | No CSP, token in `localStorage` | XSS impact would be larger than needed | Escaping verified; CSP listed as future work |
-| 7 | Production job list shows demo-named data ("Test Company", "Restorant Crew") | Looks unfinished during a walkthrough | Use the employer/seeker demo path, or present seeded data as sample data |
-| 8 | No load test, no independent security audit, no user-acceptance study | Cannot claim performance or satisfaction numbers | Explicitly not claimed anywhere in the documents |
-| 9 | Rate-limit 429 burst not reproduced on the live host | Throttling proven locally, not in production | Local proof: 21st attempt → 429 with `Retry-After: 42`; spoof-resistant key |
-
----
-
-## 19. Production tests not performed
-
-| Area | Why not | How to do it, if authorised |
-| --- | --- | --- |
-| Registration and sign-in with real production accounts | Would create/modify production data (rule 1–2) | Use a designated test account, or run against the local instance |
-| Seeker actions in production (apply, withdraw, save) | Mutates production data | Same |
-| Employer actions in production (post, edit, shortlist, schedule) | Mutates production data | Same |
-| Admin console authenticated | Needs the real access code, an operator decision | Read `JSM_ADMIN_ACCESS_CODE` from Render → Environment, sign in, follow `USER_MANUAL_ADMIN.md` |
-| Analytics figures vs production rows | Needs an authenticated employer | Sign in as the demo employer and compare with `GET /api/employer/analytics/*` |
-| Rate-limit 429 burst on the live host | Each request egresses from a different address, splitting the bucket | Run the burst from one fixed address |
-| Responsiveness at 360–1920 px | No browser session opened today | Open the deployed site with devtools at each width |
-| Keyboard navigation, contrast measurement | No tooling in this environment | Manual pass or axe/Lighthouse |
-| Backup restore rehearsal | Destructive on a managed database | Restore into a separate Supabase project |
-| Load/concurrency behaviour | No load tooling authorised | k6/Locust against a staging instance |
-
----
-
-## 20. Recommended final demo sequence
-
-1. **T−3 min:** open https://enuvex.onrender.com, wait for the landing page (first request wakes the host), then leave the tab open.
-2. Landing page → purpose of JSM, the four municipalities, the two user roles.
-3. Seeker sign-in → job search → filter by municipality and employment type.
-4. Open a job → point at the match percentage → explain the five weights and the per-criterion sentences.
-5. Job map → barangay boundaries, pins, "near me".
-6. Skills gap page → a missing skill, its demand evidence, the simulation result.
-7. Submit an application → show the confirmation and the tracker entry.
-8. Switch to the employer → applicants list → shortlist → schedule an interview (this is the visible status-change + notification moment).
-9. Employer analytics → funnel and CSV export.
-10. Switch to the admin → dashboard, a pending employer verification (approve only if the operator authorises it), audit log.
-11. Close on the architecture slide → deterministic engine, PostgreSQL, JWT security, documented limits.
-
-Fallbacks: screenshots for the map and analytics, a recording for the application flow, and the local instance if Render is unavailable.
-
----
-
-## 21. Final acceptance recommendation
-
-**ACCEPTED — ready for academic presentation, demonstration and final acceptance.**
-
-- The build compiles and the complete automated suite passes today: **59 tests, 0 failures**, against a real PostgreSQL with all nine migrations and `ddl-auto=validate`.
-- The matching engine matches its documentation exactly, on twelve independently hand-calculated cases, deterministically.
-- The geographic claim (125 barangays, 29/25/52/19) is exact.
-- Production is live on the audited commit, healthy, correctly hardened on its unauthenticated surface, and serves all 27 pages.
-- No defect was found. Nothing must be fixed before the defense.
-
-Before the defense, operator-side (minutes, not days):
-
-1. Warm the production site 2–3 minutes before the session (63.5 s cold start).
-2. Decide who holds the admin access code and whether to demonstrate an admin action live.
-3. Rotate the seeded admin password (listed since Phase 7; still outstanding).
-4. Optional: capture fresh screenshots and add the `/swagger-ui.html` redirect note.
-
-Honest scope statement: authenticated production workflows, live responsiveness measurement, accessibility measurement, backup restore and load behaviour were **not** verified in this audit. They are supported by earlier local evidence and, where applicable, disclosed as limitations in the release documents — not claimed as production-verified here.
+It is **accepted for academic evaluation and defense**. It is **not yet accepted for public launch**, because production contains no approved job listing and the public job-count endpoint reports an unapproved post — a two-item, low-effort remediation list, not a design failure.

@@ -28,4 +28,6 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long>, JpaSpec
     List<JobPost> findByModerationStatus(ModerationStatus moderationStatus);
     List<JobPost> findByEmployerIdAndModerationStatus(Long employerId, ModerationStatus moderationStatus);
     long countByEmployerId(Long employerId);
+    List<JobPost> findByIsActiveTrueAndModerationStatus(ModerationStatus moderationStatus);
+    long countByIsActiveTrueAndModerationStatus(ModerationStatus moderationStatus);
 }
