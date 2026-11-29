@@ -60,8 +60,9 @@ public class GeoController {
     }
 
     /**
-     * Active job-post counts per municipality and barangay, keyed by PSGC code.
+     * Approved job-post counts per municipality and barangay, keyed by PSGC code.
      * Only counts are returned: no employer address and no person's location.
+     * Only listings that are both isActive=true AND moderationStatus=APPROVED are counted.
      */
     @GetMapping("/job-counts")
     public ResponseEntity<Map<String, Object>> jobCounts() {
@@ -69,7 +70,7 @@ public class GeoController {
         Map<String, Long> byBarangay = new LinkedHashMap<>();
         long total = 0;
 
-        for (JobPost job : jobPostRepository.findByIsActiveTrue()) {
+        for (JobPost job : jobPostRepository.findByIsActiveTrueAndModerationStatus(ModerationStatus.APPROVED)) {
             total += 1;
             String municipalityCode = job.getMunicipalityCode();
             if ((municipalityCode == null || municipalityCode.isBlank()) && job.getMunicipality() != null) {

@@ -1551,7 +1551,8 @@ img { max-width: 100%; }
     font-family: inherit;
     font-size: 12.5px;
     color: #102B4C;
-    max-width: 190px;
+    max-width: 100%;
+    min-width: 120px;
 }
 
 .my-skill-list { display: grid; gap: 8px; }

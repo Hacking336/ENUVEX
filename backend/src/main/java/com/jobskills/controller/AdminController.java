@@ -57,7 +57,7 @@ public class AdminController {
         DashboardStatsDto stats = new DashboardStatsDto();
         stats.setTotalJobSeekers(userRepository.countByUserType(UserType.JOB_SEEKER));
         stats.setTotalEmployers(userRepository.countByUserType(UserType.EMPLOYER));
-        stats.setActiveJobPosts(jobPostRepository.countByIsActiveTrue());
+        stats.setActiveJobPosts(jobPostRepository.countByIsActiveTrueAndModerationStatus(ModerationStatus.APPROVED));
         stats.setTotalApplications(applicationRepository.count());
         stats.setHiredApplicants((long) applicationRepository.findByApplicationStatus(ApplicationStatus.ACCEPTED).size());
         stats.setApplicationsByStatus(applicationCounts());
@@ -76,7 +76,7 @@ public class AdminController {
         report.put("totalUsers", userRepository.count());
         report.put("totalJobSeekers", userRepository.countByUserType(UserType.JOB_SEEKER));
         report.put("totalEmployers", userRepository.countByUserType(UserType.EMPLOYER));
-        report.put("activeJobPosts", jobPostRepository.countByIsActiveTrue());
+        report.put("activeJobPosts", jobPostRepository.countByIsActiveTrueAndModerationStatus(ModerationStatus.APPROVED));
         report.put("totalApplications", applicationRepository.count());
         report.put("hiredApplicants", applicationRepository.countByApplicationStatus(ApplicationStatus.ACCEPTED));
         report.put("applicationsByStatus", applicationCounts());
@@ -179,7 +179,7 @@ public class AdminController {
         overview.setPendingReviewJobs(jobPostRepository.countByModerationStatus(ModerationStatus.PENDING_REVIEW));
         overview.setChangesRequestedJobs(jobPostRepository.countByModerationStatus(ModerationStatus.CHANGES_REQUESTED));
         overview.setRejectedJobs(jobPostRepository.countByModerationStatus(ModerationStatus.REJECTED));
-        overview.setActiveJobs(jobPostRepository.countByIsActiveTrue());
+        overview.setActiveJobs(jobPostRepository.countByIsActiveTrueAndModerationStatus(ModerationStatus.APPROVED));
 
         overview.setOpenReports(reportRepository.findByStatusOrderByCreatedAtDesc(ReportStatus.OPEN).size());
         overview.setUnderReviewReports(reportRepository.findByStatusOrderByCreatedAtDesc(ReportStatus.UNDER_REVIEW).size());

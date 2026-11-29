@@ -85,7 +85,7 @@ public class SkillsDemandService {
 
     @Transactional(readOnly = true)
     public List<JobPost> activeJobs() {
-        return jobPostRepository.findByIsActiveTrue();
+        return jobPostRepository.findByIsActiveTrueAndModerationStatus(ModerationStatus.APPROVED);
     }
 
     /** Applies the shared demand filters. A null filter means "no restriction". */
