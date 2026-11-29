@@ -310,3 +310,59 @@ Nothing in A–D creates a build. Production remains `dep-dc4pf3m7bikc739avs00` 
 | In-place repair works (§3.8) | one real commit, then Deploys page | `trigger = commit` reached `live`, with deploy id and duration |
 
 Until those five readings exist, the audit's honest position stands: **the app's capability is confirmed, the repository-side hook is confirmed absent, the installation-level grant is unreadable from here, and the service can be re-linked in place without replacing it.**
+
+---
+
+## 13. Follow-up: first observed deploy after the audit (2026-11-29)
+
+This section is an **addendum**, recorded after publication of §1–§12. It documents the first Render deployment observed after the audit commit was published, and states plainly what that deployment does and does not prove.
+
+### 13.1 Observed facts
+
+| Field | Value |
+|---|---|
+| Render deployment id | `dep-dc5o3rvf3r2c73fjn600` |
+| Source commit | `c71c578` (`c71c5789b2757c7d597d63bf41dc8b61b13f5ce1` — this report's own commit on `main`) |
+| Status | **Deploy succeeded / Live** |
+| Trigger reported by Render | **`Dockerfile path updated`** |
+| Deployment duration | **2m 53s** |
+| Deployment date | 2026-11-29 |
+
+Reported by the service owner from the Render dashboard. Not independently re-read through the Render API in the context of this addendum.
+
+### 13.2 This does NOT prove commit-triggered auto-deployment
+
+**Stated without qualification: the deployment above is not evidence that a push to `main` triggers a build.**
+
+Three reasons, in order of importance:
+
+1. **The trigger is a settings change, not a push.** Render labelled the cause `Dockerfile path updated` — a service **configuration** edit (the Dockerfile path/`dockerfilePath` field was touched in the service settings). Render deploys when that field is edited, regardless of, and independently from, any Git event. A settings-triggered deploy on a service pointed at `main` will naturally report the current head of `main` as its source commit, because that is the commit it clones — the commit identity is the *input* to the build, never the *cause* of it.
+2. **It is temporally ambiguous rather than causally linked.** The build's source commit `c71c578` is also the commit that had just been pushed, so the deployment is *consistent* with commit-triggered auto-deploy as well as with a settings edit. Consistency is not proof. Only the `trigger` field discriminates, and it says `Dockerfile path updated`, i.e. not `commit`.
+3. **It contradicts nothing in §3.4 or §3.7, and confirms nothing either.** The repository still has no hook (the App path needs none, the OAuth path needs one), and this event is not the `push`-driven delivery those sections were testing for. The absence of a `commit`-triggered deploy in the entire deployment history (13 `api`, 7 `manual`, 0 `commit` at audit time) therefore stands.
+
+### 13.3 What the deployment does establish
+
+- **The service can still build and go live from this repository and branch.** `c71c578` was cloned, built, and served — so repository read access, branch selection `main`, and the Dockerfile build path are all functional. This is consistent with §5 and adds a data point: the build works when Render decides to build.
+- **Config edits do fire deployments.** The service is not wedged, disabled, suspended, or missing a build path. Whatever blocks push-to-deploy is upstream of the build.
+- **The Dockerfile path was touched.** Worth recording: if the field was changed to the value it already held, or changed away from `./Dockerfile` and back, that is itself a configuration drift event. It does not change the audit's diagnosis, but it means the service's build configuration has been edited since §3.6 was written and should be re-read from the dashboard if §3.6's values are to be relied on again.
+
+### 13.4 The one test that would settle it
+
+A settings-triggered deploy cannot answer the question either way; only a **push with no settings change** can. The procedure, and the single discriminating field:
+
+1. Create one genuine new commit on `main` — a real content change, not an empty commit, and **without touching any Render setting**. (Committing this addendum is exactly such an event: it is a content-only change to this file.)
+2. Push it to `main` normally.
+3. Change nothing in the Render dashboard — no redeploy click, no settings edit, no manual deploy.
+4. Watch **Render → ENUVEX → Deploys** and read the **trigger** value on the new entry:
+   - **`trigger = commit`** (or the commit sha with trigger `commit`) → push-to-deploy works; the audit's §9 repair has already happened somewhere and §3.7's `SUSPECTED` should be upgraded.
+   - **No new deploy entry at all** → push events still are not reaching Render; §3.7 stands and §9 remains the repair.
+   - **An entry with any trigger other than `commit`** → record the trigger verbatim; it is not a push-driven deploy.
+5. Do not use **Deploy a specific commit** to force one: that path switches auto-deploy off and would invalidate the test (§9).
+
+### 13.5 Status of this addendum
+
+- **VERIFIED:** a deployment with id `dep-dc5o3rvf3r2c73fjn600` exists, is Live, was built from `c71c578`, and took 2m 53s — as reported by the service owner; and its trigger is reported as `Dockerfile path updated`.
+- **EXCLUDED:** this deployment as proof of commit-triggered auto-deployment.
+- **NOT VERIFIED:** whether a `push` event to `main` triggers a build at all. The test in §13.4 is the only route, and its result belongs in a further addendum.
+
+**Until §13.4 returns `trigger = commit`, Render auto-deployment remains unproven.**
