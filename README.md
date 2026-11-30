@@ -81,6 +81,14 @@ Production runs as a container plus Supabase Postgres. See
 [DEPLOYMENT.md](DEPLOYMENT.md) for the required environment variables, the
 Docker build and the custom-domain steps.
 
+Production configuration comes **only** from the host's environment variables:
+the git-ignored `backend/.env` is not copied into the image and is never read by
+the container. The Render environment has no IPv6 route, so it must use the
+Supabase session pooler (`eu-west-3`, port 5432, SSL) with the tenant-qualified
+user `postgres.<project-ref>` — see
+[DEPLOYMENT.md §1.2](DEPLOYMENT.md#12-production-render-and-any-host-without-ipv6)
+and the single-key environment-variable procedure in §6.2.
+
 GitHub Pages cannot host this application: the pages and the `/api` endpoints
 are served by the same JVM process.
 
@@ -134,8 +142,9 @@ Final release documentation lives in [`docs/`](docs/):
 
 - Every page listed above is wired to the API, including the admin console and
   the employer analytics with CSV export.
-- Configuration comes from `backend/.env` (git-ignored) or the hosting
-  environment. Never commit the database password or the JWT secret.
+- Configuration comes from `backend/.env` (git-ignored) **locally only**; a
+  container gets it from the host's environment variables. Never commit the
+  database password or the JWT secret.
 - `JSM_ADMIN_ACCESS_CODE` enables the optional `admin` / `admin++` sign-in
   shortcut; without it the shortcut is disabled and administrators sign in with
   their email and password.

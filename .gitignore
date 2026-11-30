@@ -39,3 +39,6 @@ artifacts/
 
 # Local virtualenv used only to build the presentation deck
 .venv-pptx/
+
+# Local admin access-code store (never commit)
+.enuvex-admin/

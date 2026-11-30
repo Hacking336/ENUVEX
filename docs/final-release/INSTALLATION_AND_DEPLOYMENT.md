@@ -50,7 +50,7 @@ CREATE DATABASE jsm;
 
 ## 4. Environment variables
 
-Create `backend/.env` (git-ignored) for local runs, or set the same names in the hosting dashboard.
+Create `backend/.env` (git-ignored) for local runs, or set the same names in the hosting dashboard. **The file is read in a local checkout only:** it is not copied into the container image and is never read in production, so every production value must exist as an environment variable on the host. `PORT` is supplied by the platform and must not be set by hand.
 
 ```properties
 DB_URL=jdbc:postgresql://localhost:5432/jsm?currentSchema=enuv
@@ -166,10 +166,34 @@ curl -s https://<service>.onrender.com/api/health
 # {"status":"UP","database":"UP"}
 ```
 
-Notes specific to this deployment:
+### 9.1 Production database connection (verified)
 
-- Supabase requires `sslmode=require` and, from networks without IPv6, the pooler hostname with username `postgres.<project-ref>`.
-- The free instance sleeps when idle; the first request afterwards takes a few seconds. The Render service env var `RENDER_UPDATE_ENV_VAR` can generate values (`generateValue: true`), which is how `JSM_ADMIN_ACCESS_CODE` was created without ever writing it down.
+- The direct Supabase hostname `db.<project-ref>.supabase.co` used in local development resolves to an **IPv6-only** address. The Render environment has no IPv6 route, so a production deployment configured with it fails with `PSQLException: The connection attempt failed` / `java.net.SocketException: Network is unreachable`, then Flyway's `Unable to obtain connection from database`, then `APPLICATION FAILED` and `Exited with status 1`.
+- Production therefore uses the verified Supabase **session pooler in `eu-west-3`, port `5432`, with SSL**:
+  - `DB_URL` = `jdbc:postgresql://aws-1-eu-west-3.pooler.supabase.com:5432/postgres?sslmode=require&currentSchema=enuv`
+  - `DB_USERNAME` = `postgres.<project-ref>` (the pooler rejects plain `postgres` with `tenant/user ... not found`)
+  - `DB_PASSWORD` = the project's database password
+- Pooler host, region and tenant user are read from the Supabase dashboard (**Project Settings → Database → Connection pooling → Session mode**) for the project in use, not copied from another project.
+
+### 9.2 Environment variables are the only production configuration
+
+- `backend/.env` is git-ignored and exists for local runs. The `Dockerfile` does not copy it, and `application.yml`'s `spring.config.import: optional:file:.env[.properties]` finds nothing in the container, so production values must be set on the host.
+- Required: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `JSM_ADMIN_ACCESS_CODE`. Do **not** set `PORT`.
+- Change **one key at a time** (dashboard row edit, or `PUT /v1/services/<service-id>/env-vars/<KEY>` with `{"value":"..."}`). A bulk `POST`/`PUT /env-vars` that carries only the keys being changed replaces the collection and deletes every other key; the next deploy then fails with `Could not resolve placeholder 'JWT_SECRET'` or a missing database password.
+- An environment change applies on the next deploy: trigger one, wait for status **live** (2–3 minutes on the free plan), then re-check health.
+
+### 9.3 Verifying a deployment and Admin++ sign-in
+
+1. `GET https://<service>.onrender.com/api/health` → `{"status":"UP","database":"UP"}` (503 with `"database":"DOWN"` means the app is up but Postgres is not).
+2. `POST /api/auth/login` with `{"email":"admin","password":"<JSM_ADMIN_ACCESS_CODE>"}` → `200`, `userType: ADMIN`.
+3. With that access token: `GET /api/admin/dashboard` and `GET /api/admin/moderation-overview` → `200`; `admin/dashboard.html` and `admin/moderation-reports.html` load.
+4. A previous access code must return a non-200 after a rotation — that is the only proof the rotation reached the running instance.
+
+`JSM_ADMIN_ACCESS_CODE` is a shared administrator secret: keep it out of this repository and out of documentation, store it with restrictive permissions outside the repo, and rotate it (≥ 48 random bytes, `openssl rand -base64 48`) if it is ever exposed.
+
+Other notes specific to this deployment:
+
+- The free instance sleeps when idle; the first request afterwards takes a few seconds.
 - Uploads live in PostgreSQL, so no persistent volume is needed and images survive redeploys.
 
 ## 10. Custom domain
@@ -185,7 +209,10 @@ Notes specific to this deployment:
 | --- | --- | --- |
 | App exits at start: `Could not resolve placeholder 'JWT_SECRET'` | Variable missing | Set `JWT_SECRET` (≥ 32 chars) |
 | `Schema-validation: missing table` | Started against a database Flyway has not migrated (wrong schema/user) | Check `DB_URL` includes `currentSchema=enuv` and the user may create schemas |
-| `Connection refused` / timeout | Postgres not running, wrong port, or Supabase IPv6-only host | Start Postgres; use the pooler hostname if IPv6 is unavailable |
+| `Connection refused` / timeout | Postgres not running, wrong port, or Supabase IPv6-only host | Start Postgres; in production use the session pooler from §9.1 |
+| `tenant/user ... not found` | pooler username is plain `postgres` | set `DB_USERNAME=postgres.<project-ref>` |
+| Service exits with status 1 and `Connection attempt failed` | container has no `backend/.env`, or `DB_URL` points at the IPv6-only direct host | set the variables on the host and use the §9.1 pooler URL |
+| `Could not resolve placeholder 'JWT_SECRET'` after an env edit | a bulk environment update dropped the other keys | re-add each key individually and redeploy |
 | `password authentication failed` | Wrong `DB_PASSWORD` or user | Re-check the dashboard values |
 | `PreparedStatement`/`SSL` error on startup | Supabase requires TLS | Add `sslmode=require` |
 | Pages load, every API call returns 401 | Signed out or expired token (1 h) | Sign in again |

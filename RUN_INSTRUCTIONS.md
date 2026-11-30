@@ -50,6 +50,12 @@ JWT_SECRET=<a long random string>
 `backend/.env` is git-ignored. Spring Boot reads it automatically, so you never
 need to export variables by hand or commit a password.
 
+This file is **local only**. A deployed container does not contain it (the
+`Dockerfile` never copies it) and does not read it: production values are set
+as environment variables on the host. The direct `db.<project-ref>.supabase.co`
+host is IPv6-only and is unreachable from Render, so production uses the
+session pooler — see [DEPLOYMENT.md §1.2](DEPLOYMENT.md#12-production-render-and-any-host-without-ipv6).
+
 3. Generate the JWT secret with `openssl rand -base64 48`. The application
    refuses to start without it - that is deliberate, so nobody can sign tokens
    with a key taken from this repository.
@@ -175,7 +181,22 @@ Change `server.port` in `application.yml`
 - Use `sslmode=require` in `DB_URL`; Supabase rejects unencrypted connections
 - If your network has no IPv6 route, use the session pooler host from
   Project Settings -> Database instead of `db.<project-ref>.supabase.co`
+  (`Network is unreachable` in the log is the tell-tale sign)
 - Tables do not exist yet? Check the startup log for the Flyway migration line
+
+### Deployed service exits with status 1 / `Connection attempt failed`
+- The container never reads `backend/.env`; set `DB_URL`, `DB_USERNAME`,
+  `DB_PASSWORD`, `JWT_SECRET` and `JSM_ADMIN_ACCESS_CODE` on the host
+- Use the session pooler (`aws-1-eu-west-3.pooler.supabase.com:5432`) with user
+  `postgres.<project-ref>`; the direct host is IPv6-only, and plain `postgres`
+  against the pooler fails with `tenant/user ... not found`
+- Update one variable at a time. Replacing the whole environment-variable
+  collection with only the changed keys deletes the rest, and the next deploy
+  fails for exactly this reason
+- Never set `PORT`; the platform supplies it
+- After an environment change, redeploy and wait for status **live**, then
+  check `GET /api/health` and the `admin` / `admin++` sign-in
+  (see [DEPLOYMENT.md §6](DEPLOYMENT.md#6-operating-the-production-deployment-render))
 
 ### Flyway migration fails
 - Check that the database accepts the migration (the logs name the failing statement)
