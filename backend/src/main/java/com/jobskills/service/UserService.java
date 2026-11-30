@@ -166,7 +166,7 @@ public class UserService {
                 throw new IllegalArgumentException(
                     "Administrator sign-in with a name is disabled. Sign in with your admin email and password.");
             }
-            if (!constantTimeEquals(adminAccessCode, password)) {
+            if (!accessCodeMatches(adminAccessCode, password)) {
                 throw new IllegalArgumentException("Invalid admin credentials");
             }
 
@@ -392,6 +392,23 @@ public class UserService {
         return java.security.MessageDigest.isEqual(
             expected.getBytes(java.nio.charset.StandardCharsets.UTF_8),
             supplied.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Compares a submitted access code with the configured one, tolerating the
+     * whitespace a copy-and-paste brings along (a trailing newline from a file)
+     * and letter case. The code is a long random string, so that tolerance costs
+     * no meaningful entropy, and the comparison stays constant time.
+     */
+    private boolean accessCodeMatches(String expected, String supplied) {
+        if (expected == null || expected.isBlank() || supplied == null) {
+            return false;
+        }
+        String wanted = expected.trim().toUpperCase(java.util.Locale.ROOT);
+        String given = supplied.trim().toUpperCase(java.util.Locale.ROOT);
+        return java.security.MessageDigest.isEqual(
+            wanted.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            given.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     private String normalizeEmail(String email) {
