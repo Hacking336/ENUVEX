@@ -265,7 +265,7 @@ public class JobService {
     }
 
     public long countActiveJobs() {
-        return jobPostRepository.countByIsActiveTrueAndModerationStatus(ModerationStatus.APPROVED);
+        return jobPostRepository.countByIsActiveTrue();
     }
 
     public List<JobPost> getJobsByEmployer(Long employerId) {
