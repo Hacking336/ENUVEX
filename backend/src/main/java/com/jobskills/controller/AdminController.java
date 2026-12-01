@@ -55,12 +55,15 @@ public class AdminController {
     @GetMapping("/dashboard")
     public ResponseEntity<DashboardStatsDto> getDashboard() {
         DashboardStatsDto stats = new DashboardStatsDto();
-        stats.setTotalJobSeekers(userRepository.countByUserType(UserType.JOB_SEEKER));
-        stats.setTotalEmployers(userRepository.countByUserType(UserType.EMPLOYER));
+        Map<UserType, Long> users = userCounts();
+        stats.setTotalJobSeekers(users.getOrDefault(UserType.JOB_SEEKER, 0L));
+        stats.setTotalEmployers(users.getOrDefault(UserType.EMPLOYER, 0L));
         stats.setActiveJobPosts(jobPostRepository.countByIsActiveTrue());
+        Map<String, Long> applicationsByStatus = applicationCounts();
         stats.setTotalApplications(applicationRepository.count());
-        stats.setHiredApplicants((long) applicationRepository.findByApplicationStatus(ApplicationStatus.ACCEPTED).size());
-        stats.setApplicationsByStatus(applicationCounts());
+        stats.setHiredApplicants(
+            applicationsByStatus.getOrDefault(ApplicationStatus.ACCEPTED.name(), 0L));
+        stats.setApplicationsByStatus(applicationsByStatus);
         return ResponseEntity.ok(stats);
     }
 
@@ -72,28 +75,60 @@ public class AdminController {
     /** Phase 5 analytics summary; the moderation queue lives on its own path. */
     @GetMapping("/reports")
     public ResponseEntity<Map<String, Object>> getReports() {
+        Map<UserType, Long> users = userCounts();
+        Map<String, Long> applicationsByStatus = applicationCounts();
+
         Map<String, Object> report = new HashMap<>();
-        report.put("totalUsers", userRepository.count());
-        report.put("totalJobSeekers", userRepository.countByUserType(UserType.JOB_SEEKER));
-        report.put("totalEmployers", userRepository.countByUserType(UserType.EMPLOYER));
+        report.put("totalUsers", totalOf(users));
+        report.put("totalJobSeekers", users.getOrDefault(UserType.JOB_SEEKER, 0L));
+        report.put("totalEmployers", users.getOrDefault(UserType.EMPLOYER, 0L));
         report.put("activeJobPosts", jobPostRepository.countByIsActiveTrue());
         report.put("totalApplications", applicationRepository.count());
-        report.put("hiredApplicants", applicationRepository.countByApplicationStatus(ApplicationStatus.ACCEPTED));
-        report.put("applicationsByStatus", applicationCounts());
-
-        Map<String, Long> postsByMunicipality = Arrays.stream(Municipality.values())
-            .collect(Collectors.toMap(Municipality::name,
-                m -> (long) jobPostRepository.countByMunicipality(m)));
-        report.put("jobPostsByMunicipality", postsByMunicipality);
+        report.put("hiredApplicants",
+            applicationsByStatus.getOrDefault(ApplicationStatus.ACCEPTED.name(), 0L));
+        report.put("applicationsByStatus", applicationsByStatus);
+        report.put("jobPostsByMunicipality", postsByMunicipality());
         return ResponseEntity.ok(report);
     }
 
+    /**
+     * All application totals from one grouped query. The database is remote, so
+     * asking for each status separately cost a round trip per status.
+     */
     private Map<String, Long> applicationCounts() {
+        Map<ApplicationStatus, Long> counted = new HashMap<>();
+        for (Object[] row : applicationRepository.countGroupedByApplicationStatus()) {
+            counted.put((ApplicationStatus) row[0], ((Number) row[1]).longValue());
+        }
         Map<String, Long> counts = new LinkedHashMap<>();
         for (ApplicationStatus status : ApplicationStatus.values()) {
-            counts.put(status.name(), applicationRepository.countByApplicationStatus(status));
+            counts.put(status.name(), counted.getOrDefault(status, 0L));
         }
         return counts;
+    }
+
+    private Map<String, Long> postsByMunicipality() {
+        Map<Municipality, Long> counted = new HashMap<>();
+        for (Object[] row : jobPostRepository.countGroupedByMunicipality()) {
+            counted.put((Municipality) row[0], ((Number) row[1]).longValue());
+        }
+        Map<String, Long> posts = new LinkedHashMap<>();
+        for (Municipality municipality : Municipality.values()) {
+            posts.put(municipality.name(), counted.getOrDefault(municipality, 0L));
+        }
+        return posts;
+    }
+
+    private Map<UserType, Long> userCounts() {
+        Map<UserType, Long> counted = new HashMap<>();
+        for (Object[] row : userRepository.countGroupedByUserType()) {
+            counted.put((UserType) row[0], ((Number) row[1]).longValue());
+        }
+        return counted;
+    }
+
+    private static long totalOf(Map<?, Long> counts) {
+        return counts.values().stream().mapToLong(Long::longValue).sum();
     }
 
     /* ---------- skills analytics and learning resources --------------- */
@@ -164,29 +199,43 @@ public class AdminController {
     @GetMapping("/moderation-overview")
     public ResponseEntity<ModerationOverviewDto> getModerationOverview() {
         ModerationOverviewDto overview = new ModerationOverviewDto();
-        overview.setTotalUsers(userRepository.count());
-        overview.setTotalEmployers(userRepository.countByUserType(UserType.EMPLOYER));
+        Map<UserType, Long> users = userCounts();
+        overview.setTotalUsers(totalOf(users));
+        overview.setTotalEmployers(users.getOrDefault(UserType.EMPLOYER, 0L));
 
-        overview.setVerifiedEmployers(employerRepository.countByVerificationStatus(VerificationStatus.VERIFIED));
-        overview.setPendingVerifications(employerRepository.countByVerificationStatus(VerificationStatus.PENDING));
-        overview.setRejectedEmployers(employerRepository.countByVerificationStatus(VerificationStatus.REJECTED));
+        Map<VerificationStatus, Long> verification = new HashMap<>();
+        for (Object[] row : employerRepository.countGroupedByVerificationStatus()) {
+            verification.put((VerificationStatus) row[0], ((Number) row[1]).longValue());
+        }
+        overview.setVerifiedEmployers(verification.getOrDefault(VerificationStatus.VERIFIED, 0L));
+        overview.setPendingVerifications(verification.getOrDefault(VerificationStatus.PENDING, 0L));
+        overview.setRejectedEmployers(verification.getOrDefault(VerificationStatus.REJECTED, 0L));
         overview.setNeedsInformationEmployers(
-            employerRepository.countByVerificationStatus(VerificationStatus.NEEDS_INFORMATION));
-        overview.setUnverifiedEmployers(employerRepository.countByVerificationStatus(VerificationStatus.UNVERIFIED));
+            verification.getOrDefault(VerificationStatus.NEEDS_INFORMATION, 0L));
+        overview.setUnverifiedEmployers(verification.getOrDefault(VerificationStatus.UNVERIFIED, 0L));
 
-        overview.setTotalJobPosts(jobPostRepository.count());
-        overview.setApprovedJobs(jobPostRepository.countByModerationStatus(ModerationStatus.APPROVED));
-        overview.setPendingReviewJobs(jobPostRepository.countByModerationStatus(ModerationStatus.PENDING_REVIEW));
-        overview.setChangesRequestedJobs(jobPostRepository.countByModerationStatus(ModerationStatus.CHANGES_REQUESTED));
-        overview.setRejectedJobs(jobPostRepository.countByModerationStatus(ModerationStatus.REJECTED));
+        Map<ModerationStatus, Long> moderation = new HashMap<>();
+        for (Object[] row : jobPostRepository.countGroupedByModerationStatus()) {
+            moderation.put((ModerationStatus) row[0], ((Number) row[1]).longValue());
+        }
+        overview.setTotalJobPosts(totalOf(moderation));
+        overview.setApprovedJobs(moderation.getOrDefault(ModerationStatus.APPROVED, 0L));
+        overview.setPendingReviewJobs(moderation.getOrDefault(ModerationStatus.PENDING_REVIEW, 0L));
+        overview.setChangesRequestedJobs(
+            moderation.getOrDefault(ModerationStatus.CHANGES_REQUESTED, 0L));
+        overview.setRejectedJobs(moderation.getOrDefault(ModerationStatus.REJECTED, 0L));
         overview.setActiveJobs(jobPostRepository.countByIsActiveTrue());
 
-        overview.setOpenReports(reportRepository.findByStatusOrderByCreatedAtDesc(ReportStatus.OPEN).size());
-        overview.setUnderReviewReports(reportRepository.findByStatusOrderByCreatedAtDesc(ReportStatus.UNDER_REVIEW).size());
-        overview.setResolvedReports(reportRepository.findByStatusOrderByCreatedAtDesc(ReportStatus.RESOLVED).size());
-        overview.setDismissedReports(reportRepository.findByStatusOrderByCreatedAtDesc(ReportStatus.DISMISSED).size());
+        Map<ReportStatus, Long> reports = new HashMap<>();
+        for (Object[] row : reportRepository.countGroupedByStatus()) {
+            reports.put((ReportStatus) row[0], ((Number) row[1]).longValue());
+        }
+        overview.setOpenReports(reports.getOrDefault(ReportStatus.OPEN, 0L));
+        overview.setUnderReviewReports(reports.getOrDefault(ReportStatus.UNDER_REVIEW, 0L));
+        overview.setResolvedReports(reports.getOrDefault(ReportStatus.RESOLVED, 0L));
+        overview.setDismissedReports(reports.getOrDefault(ReportStatus.DISMISSED, 0L));
 
-        overview.setSuspiciousListings(suspiciousListingRepository.findActiveByFlaggedAtDesc().size());
+        overview.setSuspiciousListings(suspiciousListingRepository.countActive());
         overview.setSuspendedAccounts(userRepository.countByIsActiveFalse());
         return ResponseEntity.ok(overview);
     }

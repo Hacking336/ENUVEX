@@ -36,6 +36,10 @@ public interface SuspiciousListingRepository extends JpaRepository<SuspiciousLis
     /** Moderation history for one listing, newest first. */
     List<SuspiciousListing> findByJobPostIdOrderByFlaggedAtDesc(Long jobPostId);
 
+    /** Live flags only; the overview needs the number, not the rows. */
+    @Query("SELECT COUNT(sl) FROM SuspiciousListing sl WHERE sl.dismissed = false")
+    long countActive();
+
     /** Count by status. */
     @Query("SELECT sl.status, COUNT(sl) FROM SuspiciousListing sl GROUP BY sl.status")
     List<Object[]> countByStatus();

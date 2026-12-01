@@ -21,4 +21,8 @@ public interface JobApplicationRepository extends JpaRepository<JobApplication, 
     boolean existsByJobSeekerIdAndJobPostId(Long jobSeekerId, Long jobPostId);
     long countByApplicationStatus(ApplicationStatus status);
     long countByJobPostIdIn(Collection<Long> jobIds);
+
+    /** Every status total in one query; the admin cards ask for all of them. */
+    @Query("select a.applicationStatus, count(a) from JobApplication a group by a.applicationStatus")
+    List<Object[]> countGroupedByApplicationStatus();
 }

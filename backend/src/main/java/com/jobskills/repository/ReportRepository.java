@@ -39,4 +39,8 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
     /** True when this user already reported this exact target. */
     boolean existsByReporterIdAndReportedTargetTypeAndReportedTargetId(
             Long reporterId, String reportedTargetType, Long reportedTargetId);
+
+    /** Report totals per status in one query. */
+    @Query("select r.status, count(r) from Report r group by r.status")
+    List<Object[]> countGroupedByStatus();
 }
