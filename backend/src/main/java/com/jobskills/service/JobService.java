@@ -5,6 +5,8 @@ import com.jobskills.model.*;
 import com.jobskills.model.enums.ApplicationStatus;
 import com.jobskills.model.enums.ModerationStatus;
 import com.jobskills.model.enums.Municipality;
+import com.jobskills.model.enums.UserType;
+import com.jobskills.model.enums.VerificationStatus;
 import com.jobskills.repository.*;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.transaction.Transactional;
@@ -46,6 +48,18 @@ public class JobService {
     private final ApplicationStatusHistoryRepository historyRepository;
     private final NotificationService notificationService;
     private final SuspiciousListingService suspiciousListingService;
+    private final AuditLogRepository auditLogRepository;
+    private final UserRepository userRepository;
+
+    /**
+     * When on, a posting that clears every moderation rule from an employer an
+     * administrator already verified is published straight away instead of
+     * waiting in the review queue. Anything flagged, or from an unverified
+     * employer, still needs a person. Configure with
+     * jsm.moderation.auto-approve-clean=false to require manual review always.
+     */
+    @org.springframework.beans.factory.annotation.Value("${jsm.moderation.auto-approve-clean:true}")
+    private boolean autoApproveCleanPosts;
 
     /** Most seekers told about one new post; keeps job creation bounded. */
     private static final int MAX_JOB_RECOMMENDATIONS = 50;
@@ -87,6 +101,9 @@ public class JobService {
         // Deterministic checks run on every submission; they only flag the post
         // for review and never reject it.
         suspiciousListingService.evaluate(saved);
+        // A posting that nothing flagged, from a company an administrator has
+        // already verified, is published without waiting for a person.
+        autoApproveIfClean(saved);
         return saved;
     }
 
@@ -180,7 +197,62 @@ public class JobService {
 
         JobPost saved = jobPostRepository.save(job);
         suspiciousListingService.evaluate(saved);
+        // A corrected resubmission that now reads cleanly is published at once.
+        autoApproveIfClean(saved);
         return saved;
+    }
+
+    /**
+     * Publishes a posting without human review when there is nothing to judge:
+     * the employer is verified, the posting is still awaiting review, and no
+     * moderation rule has an open flag against it. Every other posting keeps its
+     * PENDING_REVIEW classification for an administrator, so this only removes
+     * work that a rule already decided.
+     *
+     * @return true when this call approved the posting
+     */
+    @Transactional
+    public boolean autoApproveIfClean(JobPost job) {
+        if (!autoApproveCleanPosts || job == null
+            || job.getModerationStatus() != ModerationStatus.PENDING_REVIEW) {
+            return false;
+        }
+        EmployerProfile employer = job.getEmployer();
+        if (employer == null || employer.getVerificationStatus() != VerificationStatus.VERIFIED) {
+            return false;
+        }
+        if (suspiciousListingService.hasOpenFlags(job)) {
+            return false;
+        }
+
+        job.setModerationStatus(ModerationStatus.APPROVED);
+        JobPost saved = jobPostRepository.save(job);
+
+        // The audit table requires an administrator, so the automatic approval is
+        // recorded against the administrator account that owns this rule.
+        userRepository.findFirstByUserType(UserType.ADMIN).ifPresent(admin ->
+            auditLogRepository.save(AuditLog.builder()
+                .actionType("JOB_POST_AUTO_APPROVED")
+                .adminUser(admin)
+                .targetType("JOB_POST")
+                .targetId(saved.getId())
+                .previousState(ModerationStatus.PENDING_REVIEW.name())
+                .newState(ModerationStatus.APPROVED.name())
+                .reason("Approved automatically: the employer is verified and no moderation rule flagged this posting.")
+                .build()));
+
+        User employerAccount = employer.getUser();
+        if (employerAccount != null) {
+            notificationService.notify(employerAccount, NotificationService.JOB_POST_APPROVED,
+                "Job posting approved",
+                "Your posting \"" + saved.getJobTitle()
+                    + "\" passed the automatic checks and is now visible to job seekers.",
+                "/employer/jobs.html", "JOB_POST", saved.getId(), "job-approved-" + saved.getId());
+        }
+        if (saved.isActive()) {
+            announceApprovedJob(saved);
+        }
+        return true;
     }
 
     @Transactional
@@ -193,7 +265,7 @@ public class JobService {
     }
 
     public long countActiveJobs() {
-        return jobPostRepository.countByIsActiveTrue();
+        return jobPostRepository.countByIsActiveTrueAndModerationStatus(ModerationStatus.APPROVED);
     }
 
     public List<JobPost> getJobsByEmployer(Long employerId) {

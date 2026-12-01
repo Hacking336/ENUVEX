@@ -30,6 +30,9 @@ public interface SuspiciousListingRepository extends JpaRepository<SuspiciousLis
     /** True when this rule already has a live (not dismissed) flag on a listing. */
     boolean existsByJobPostIdAndTriggeredRuleAndDismissedFalse(Long jobPostId, String triggeredRule);
 
+    /** True when the posting has any live (not dismissed) flag, whatever the rule. */
+    boolean existsByJobPostIdAndDismissedFalse(Long jobPostId);
+
     /** Moderation history for one listing, newest first. */
     List<SuspiciousListing> findByJobPostIdOrderByFlaggedAtDesc(Long jobPostId);
 

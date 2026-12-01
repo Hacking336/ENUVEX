@@ -96,6 +96,16 @@ public class SuspiciousListingService {
         return created;
     }
 
+    /**
+     * True when the posting still has an unresolved flag from any rule. Used by
+     * automatic approval: a post with something for a human to look at is never
+     * approved on its own.
+     */
+    public boolean hasOpenFlags(JobPost job) {
+        return job != null && job.getId() != null
+            && suspiciousListingRepository.existsByJobPostIdAndDismissedFalse(job.getId());
+    }
+
     /** True when this exact rule already has an unresolved flag on the post. */
     private boolean alreadyFlagged(JobPost job, String rule) {
         return suspiciousListingRepository.existsByJobPostIdAndTriggeredRuleAndDismissedFalse(job.getId(), rule);
