@@ -1,15 +1,31 @@
 name: Keep the ENUVEX API awake
 
-# The Render free instance sleeps after a few idle minutes; the first request
-# then waits through a 30-50 second cold start. A request every 10 minutes keeps
-# it warm so the website, and the mobile apps that call the same API, open fast.
+# The Render free instance spins down after 15 minutes without inbound traffic,
+# and the next visitor then waits ~60 s for the cold start.
+#
+# Two hard limits shape this workflow:
+#
+# 1. Free instance hours are shared. The Render workspace has three free web
+#    services (ENUVEX, campusflow-api, ccs-vault) drawing on 750 instance hours
+#    per calendar month. Keeping ENUVEX awake 24/7 needs ~730-744 h, which would
+#    exhaust the budget and suspend every free service until the 1st. So the
+#    ping only runs 06:00-22:00 Asia/Manila (22:00-14:00 UTC), ~496 h/month,
+#    which leaves room for the other two services.
+# 2. GitHub throttles `schedule` workflows heavily. Measured 23 Nov - 1 Dec:
+#    27 runs where a 10-minute cron asks for ~1,300, with gaps of 5-16 hours.
+#    So this is a best-effort backup only. For a reliably warm instance use an
+#    external monitor (e.g. UptimeRobot, free 5-minute HTTP check on
+#    https://enuvex.onrender.com/api/health) and keep it inside the same
+#    daytime window.
 #
 # GitHub pauses scheduled workflows in repositories with no activity for 60
 # days; any commit resumes it. The job can also be started by hand from the
 # Actions tab (workflow_dispatch).
+
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    # Every 5 minutes, 22:00-13:59 UTC = 06:00-21:59 Asia/Manila.
+    - cron: '*/5 0-13,22-23 * * *'
   workflow_dispatch:
 
 jobs:
