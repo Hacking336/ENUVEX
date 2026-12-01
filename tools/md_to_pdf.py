@@ -104,12 +104,16 @@ def build() -> None:
     pdf.line(17, pdf.get_y() + 6, 90, pdf.get_y() + 6)
     pdf.ln(16)
 
+    def cover(key: str, fallback: str) -> str:
+        """Cover value from the document's header block, else the default."""
+        return meta.get(key, fallback).replace("`", "").strip()
+
     rows = [
-        ("Live system", "https://enuvex.onrender.com"),
-        ("Repository", "Hacking336/ENUVEX (branch main)"),
-        ("Audited commit", "b207ee0"),
-        ("Coverage", "Basud · Daet · Vinzons · Labo, Camarines Norte"),
-        ("Document date", "27 November 2026"),
+        ("Live system", cover("Live system", "https://enuvex.onrender.com")),
+        ("Repository", cover("Repository", "Hacking336/ENUVEX (branch main)")),
+        ("Audited commit", cover("Audited commit", "b207ee0")),
+        ("Coverage", cover("Coverage", "Basud · Daet · Vinzons · Labo, Camarines Norte")),
+        ("Document date", cover("Document date", "27 November 2026")),
     ]
     pdf.set_font("body", "", 9.5)
     for k, v in rows:
