@@ -1,13 +1,15 @@
 @echo off
 rem ===========================================================================
-rem  ENUVEX - Job & Skills Matching System : start the app on localhost
+rem  ENUVEX - Job and Skills Matching System : start the app on localhost
 rem
 rem  Double-click this file, or run "start.bat" in the VS Code terminal.
 rem  The pages and the /api endpoints are served by one Spring Boot process,
 rem  so this is the only thing that has to be started.
 rem
-rem  Needs: JDK 21 and Maven 3.9+ on your PATH, plus backend\.env with the
-rem  database password and a JWT secret (copied from backend\.env.example).
+rem  Needs: JDK 21 on your PATH, plus backend\.env with the database password
+rem  and a JWT secret (copied from backend\.env.example).
+rem  Maven is used from PATH when present; otherwise one private copy is
+rem  downloaded into .tools\ the first time, which is git-ignored.
 rem ===========================================================================
 setlocal EnableExtensions
 title ENUVEX - localhost
@@ -19,6 +21,8 @@ set "BACKEND_DIR=%~dp0backend"
 set "ENV_FILE=%BACKEND_DIR%\.env"
 set "ENV_EXAMPLE=%BACKEND_DIR%\.env.example"
 set "APP_URL=http://localhost:8080"
+set "TOOLS_DIR=%~dp0.tools"
+set "MAVEN_URL=https://archive.apache.org/dist/maven/maven-3/3.9.9/binaries/apache-maven-3.9.9-bin.zip"
 
 echo ==========================================================
 echo   ENUVEX - Job and Skills Matching System
@@ -39,20 +43,54 @@ if errorlevel 1 (
 )
 echo [ok]   Java found:
 java -version 2>&1 | findstr /i /c:"version"
-echo        The app targets JDK 21. A newer JDK works too; an older one fails the build.
 
-rem ----------------------------------------------------------------- Maven
-where mvn >nul 2>&1
-if errorlevel 1 (
-    echo [ERROR] Maven is not on your PATH ^(the "mvn" command^).
-    echo         Install it, then close and reopen VS Code:
-    echo             winget install Apache.Maven
-    echo         Maven still needs JAVA_HOME set to your JDK 21 folder.
+set "JAVA_VER="
+for /f "tokens=3" %%v in ('java -version 2^>^&1 ^| findstr /i version') do if not defined JAVA_VER set "JAVA_VER=%%~v"
+set "JAVA_MAJOR="
+for /f "delims=." %%a in ("%JAVA_VER%") do set "JAVA_MAJOR=%%a"
+if "%JAVA_MAJOR%"=="1" set "JAVA_MAJOR=8"
+if not defined JAVA_MAJOR set "JAVA_MAJOR=0"
+if %JAVA_MAJOR% LSS 21 (
+    echo [ERROR] Java %JAVA_VER% is too old. This project compiles for Java 21.
+    echo         Install JDK 21, then close and reopen VS Code:
+    echo             winget install EclipseAdoptium.Temurin.21.JDK
     echo.
     pause
     exit /b 1
 )
-echo [ok]   Maven found.
+echo        Java %JAVA_VER% can run this project.
+
+rem ----------------------------------------------------------------- Maven
+rem Prefer Maven from PATH; otherwise reuse or fetch a private copy in .tools\.
+set "MVN_CMD="
+for /f "delims=" %%i in ('where mvn.cmd 2^>nul') do if not defined MVN_CMD set "MVN_CMD=%%i"
+if defined MVN_CMD goto :maven_on_path
+
+for /d %%d in ("%TOOLS_DIR%\apache-maven-*") do if exist "%%~fd\bin\mvn.cmd" set "MVN_CMD=%%~fd\bin\mvn.cmd"
+if defined MVN_CMD goto :maven_private
+
+echo [info] Maven is not on your PATH.
+echo        Downloading a private copy into .tools\ ^(about 9 MB, once^)...
+if not exist "%TOOLS_DIR%" mkdir "%TOOLS_DIR%"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $d='%TOOLS_DIR%'; $z=Join-Path $d 'maven.zip'; Invoke-WebRequest -Uri '%MAVEN_URL%' -OutFile $z -UseBasicParsing; Expand-Archive -Path $z -DestinationPath $d -Force; Remove-Item $z -Force"
+for /d %%d in ("%TOOLS_DIR%\apache-maven-*") do if exist "%%~fd\bin\mvn.cmd" set "MVN_CMD=%%~fd\bin\mvn.cmd"
+if not defined MVN_CMD (
+    echo [ERROR] Could not download Maven.
+    echo         Check your internet connection and try again, or install it:
+    echo             winget install Apache.Maven
+    echo.
+    pause
+    exit /b 1
+)
+goto :maven_private
+
+:maven_on_path
+echo [ok]   Maven found on PATH.
+goto :maven_ready
+
+:maven_private
+echo [ok]   Maven ready ^(private copy in .tools^).
+:maven_ready
 
 rem ------------------------------------------------------- backend\.env file
 if not exist "%ENV_FILE%" goto :make_env
@@ -86,7 +124,7 @@ echo [run]  mvn spring-boot:run   ^(first build downloads dependencies^)
 echo        Press Ctrl+C in this window to stop the server.
 echo.
 pushd "%BACKEND_DIR%"
-call mvn spring-boot:run
+call "%MVN_CMD%" spring-boot:run
 set "RUN_EXIT=%ERRORLEVEL%"
 popd
 
@@ -117,7 +155,7 @@ if errorlevel 1 (
 )
 echo.
 echo         Still needed: DB_PASSWORD, from Supabase
-echo         Project Settings -> Database. Edit the file that just opened,
+echo         Project Settings -^> Database. Edit the file that just opened,
 echo         save it, then run this start.bat again.
 echo.
 start "" notepad "%ENV_FILE%"

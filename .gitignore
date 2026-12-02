@@ -39,3 +39,6 @@ artifacts/
 
 # Local virtualenv used only to build the presentation deck
 .venv-pptx/
+
+# Maven copy downloaded by start.bat when mvn is not installed
+/.tools/
