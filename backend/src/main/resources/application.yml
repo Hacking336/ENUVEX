@@ -15,8 +15,11 @@ spring:
     driver-class-name: org.postgresql.Driver
     hikari:
       connection-timeout: 30000
-      maximum-pool-size: 5
-      minimum-idle: 1
+      # The role dashboards open several requests at once (stats, jobs, saved,
+      # applications, notifications). With 5 connections the extra ones queued
+      # behind the first five, so each page paid for two waves of queries.
+      maximum-pool-size: 10
+      minimum-idle: 2
       pool-name: JobSkillsPool
       max-lifetime: 600000
 
@@ -28,6 +31,11 @@ spring:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
         default_schema: enuv
+        # Every entity relation here is LAZY. The database is across an ocean
+        # from the app, so one round trip per related row turned list pages into
+        # hundreds of trips. Batch fetching loads a page's employers, profiles
+        # and users with a handful of "IN (...)" queries instead.
+        default_batch_fetch_size: 50
         format_sql: true
         use_sql_comments: true
         generate_statistics: false
