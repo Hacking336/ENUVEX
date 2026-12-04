@@ -92,36 +92,15 @@ goto :maven_ready
 echo [ok]   Maven ready ^(private copy in .tools^).
 :maven_ready
 
-rem ------------------------------------------------ force local PostgreSQL
-rem Defense runs must never reach Supabase, even if backend\.env still holds
-rem the example's Supabase values. These environment variables take
-rem precedence over the imported .env file.
-if "%DB_HOST%"=="" set "DB_HOST=127.0.0.1"
-if "%DB_PORT%"=="" set "DB_PORT=5432"
-if "%DB_NAME%"=="" set "DB_NAME=enuvex_demo"
-if "%DB_USERNAME%"=="" set "DB_USERNAME=postgres"
-if "%DB_PASSWORD%"=="" (
-    set /p "DB_PASSWORD=Local PostgreSQL password for %DB_USERNAME% (blank = trust auth): "
-)
-set "DB_URL=jdbc:postgresql://%DB_HOST%:%DB_PORT%/%DB_NAME%?currentSchema=enuv"
-if "%JWT_SECRET%"=="" (
-    echo Generating a local JWT secret...
-    for /f "delims=" %%a in ('powershell -NoProfile -Command "[Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Maximum 256 }))"') do set "JWT_SECRET=%%a"
-)
-echo [info] Using local database: %DB_URL%
-echo.
-
 rem ------------------------------------------------------- backend\.env file
-if not exist "%ENV_FILE%" goto :make_env
-findstr /b /c:"DB_PASSWORD=your-database-password" "%ENV_FILE%" >nul && goto :fill_env
-findstr /b /c:"JWT_SECRET=replace-with-a-long-random-string" "%ENV_FILE%" >nul && goto :fill_env
+if not exist "%ENV_FILE%" (
+    echo [ERROR] backend\.env is missing.
+    echo         Copy backend\.env.example to backend\.env and fill in your values.
+    echo.
+    pause
+    exit /b 1
+)
 
-echo [ok]   backend\.env found. Connecting to:
-findstr /b /c:"DB_URL=" "%ENV_FILE%"
-echo        ^(password and JWT secret are not printed^)
-echo.
-
-:env_done
 rem ------------------------------------------------------------ port 8080
 netstat -ano | findstr /c:"LISTENING" | findstr /c:":8080 " >nul
 if not errorlevel 1 (
@@ -161,28 +140,3 @@ if not "%RUN_EXIT%"=="0" (
 echo.
 pause
 exit /b %RUN_EXIT%
-
-rem ------------------------------------------------------- .env missing
-:make_env
-echo [setup] backend\.env is missing. Creating a local PostgreSQL config...
-if "%DB_PASSWORD%"=="" set /p "DB_PASSWORD=Local PostgreSQL password for postgres (blank = trust auth): "
-(
-    echo DB_URL=jdbc:postgresql://127.0.0.1:5432/enuvex_demo?currentSchema=enuv
-    echo DB_USERNAME=postgres
-    echo DB_PASSWORD=%DB_PASSWORD%
-    echo PORT=8080
-) > "%ENV_FILE%"
-if "%JWT_SECRET%"=="" (
-    for /f "delims=" %%a in ('powershell -NoProfile -Command "[Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Maximum 256 }))"') do set "JWT_SECRET=%%a"
-)
-echo JWT_SECRET=%JWT_SECRET% >> "%ENV_FILE%"
-echo [ok]   backend\.env created for local PostgreSQL.
-echo.
-goto :env_done
-
-rem --------------------------------------------- .env still has placeholders
-:fill_env
-echo [setup] backend\.env still holds placeholder values.
-echo         Runtime overrides will use local PostgreSQL anyway.
-echo.
-goto :env_done
