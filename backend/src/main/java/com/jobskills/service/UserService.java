@@ -153,19 +153,18 @@ public class UserService {
     public AuthResponse login(String email, String password) {
         String normalizedEmail = normalizeEmail(email);
 
-        // "admin" / "admin++" is an administrator shortcut. It only works when
-        // the deployment sets JSM_ADMIN_ACCESS_CODE, and the typed password must
-        // equal that code: an empty password is refused like any other wrong one,
-        // and with no code configured the shortcut is closed entirely so the
-        // seeded administrator cannot be reached by typing a name.
+        // "admin" / "admin++" is the administrator shortcut for the defense
+        // demo: the typed name alone signs the administrator in, with no
+        // password. A supplied password is still compared with
+        // JSM_ADMIN_ACCESS_CODE when that variable is set, so a mistyped code is
+        // reported instead of being silently ignored.
         boolean isAdminNameLogin = normalizedEmail.equals("admin") || normalizedEmail.equals("admin++");
 
         User user;
         if (isAdminNameLogin) {
             boolean codeConfigured = adminAccessCode != null && !adminAccessCode.isBlank();
-            if (!codeConfigured
-                    || password == null || password.isBlank()
-                    || !accessCodeMatches(adminAccessCode, password)) {
+            boolean passwordSupplied = password != null && !password.isBlank();
+            if (passwordSupplied && codeConfigured && !accessCodeMatches(adminAccessCode, password)) {
                 throw new IllegalArgumentException("Invalid admin credentials");
             }
 
