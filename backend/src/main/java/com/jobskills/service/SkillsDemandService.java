@@ -5,6 +5,7 @@ import com.jobskills.model.JobPost;
 import com.jobskills.model.JobSeekerProfile;
 import com.jobskills.model.enums.EmploymentType;
 import com.jobskills.model.enums.JobCategory;
+import com.jobskills.model.enums.ModerationStatus;
 import com.jobskills.model.enums.Municipality;
 import com.jobskills.repository.JobPostRepository;
 import com.jobskills.repository.JobSeekerProfileRepository;

@@ -6,6 +6,7 @@ import com.jobskills.dto.GeoCoverageDto;
 import com.jobskills.dto.GeoMapConfigDto;
 import com.jobskills.dto.GeoMunicipalityDto;
 import com.jobskills.model.JobPost;
+import com.jobskills.model.enums.ModerationStatus;
 import com.jobskills.repository.JobPostRepository;
 import com.jobskills.service.GeoService;
 import lombok.RequiredArgsConstructor;
