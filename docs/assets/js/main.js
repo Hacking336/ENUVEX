@@ -81,3 +81,11 @@ function deg2rad(deg) {
 
 // Export functions for use in other files
 window.calculateDistance = calculateDistance;
+
+
+// Feedback helper for pages that only load main.js (layout.js defines the
+// richer toast for the dashboard shell). Without this, a successful
+// registration throws after the API call and never redirects the user.
+if (typeof window.showToast !== 'function') {
+    window.showToast = function (message) { alert(message); };
+}
