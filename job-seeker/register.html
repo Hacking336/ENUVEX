@@ -86,10 +86,10 @@
                         <select class="form-control form-control-select" id="educationLevel" required>
                             <option value="">Select Education Level</option>
                             <option value="No Formal Education">No Formal Education</option>
-                            <option value="Elementary">Elementary</option>
-                            <option value="High School">High School</option>
-                            <option value="Vocational">Vocational</option>
-                            <option value="College">College</option>
+                            <option value="Elementary Graduate">Elementary</option>
+                            <option value="High School Graduate">High School</option>
+                            <option value="Vocational/Technical">Vocational</option>
+                            <option value="College Graduate">College</option>
                             <option value="Post Graduate">Post Graduate</option>
                         </select>
                     </div>
@@ -137,7 +137,6 @@
                             <option value="Part-time">Part-time</option>
                             <option value="Contract">Contract</option>
                             <option value="Temporary">Temporary</option>
-                            <option value="Any">Any</option>
                         </select>
                     </div>
                 </div>
@@ -152,7 +151,6 @@
                             <option value="Night">Night</option>
                             <option value="Weekend">Weekend</option>
                             <option value="Flexible">Flexible</option>
-                            <option value="Any">Any</option>
                         </select>
                     </div>
                 </div>
@@ -263,7 +261,7 @@
                     throw new Error(data.message || 'Registration failed');
                 }
 
-                showToast('Account created successfully! Please check your email for verification.', 'success');
+                showToast('Account created successfully! You can now log in.', 'success');
 
                 setTimeout(() => {
                     window.location.href = '../login.html';
@@ -275,6 +273,3 @@
     </script>
 </body>
 </html>
-<script>
-document.getElementById("jobSeekerRegisterForm").addEventListener("submit",function(e){e.preventDefault();alert("Registration submitted (backend not running - DB needed)");});
-</script>
