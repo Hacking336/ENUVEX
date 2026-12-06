@@ -203,10 +203,38 @@
         return dateLabel(value);
     }
 
+    /**
+     * Builds the URL for a stored logo or profile photo.
+     *
+     * <p>Profile rows keep only the generated file name (for example
+     * {@code 8f1c…_logo.png}) and FilesController serves it from
+     * {@code /uploads/{filename}}. A leading slash used to produce
+     * {@code /8f1c…_logo.png}, which the security rules reject with 401, so the
+     * name must always be placed under {@code /uploads/}. A value that already
+     * carries that path (or a full URL) is used as it is, so it cannot become
+     * {@code /uploads/uploads/…}.
+     */
     function photoUrl(path) {
         if (!path) return '';
-        if (/^https?:/i.test(path)) return path;
-        return API_ORIGIN + (path.charAt(0) === '/' ? path : '/' + path);
+        var value = String(path);
+        if (/^(https?:)?\/\//i.test(value)) return value;
+        var name = value.charAt(0) === '/' ? value.replace(/^\/+/, '') : value;
+        if (name.indexOf('uploads/') === 0) return API_ORIGIN + '/' + name;
+        return API_ORIGIN + '/uploads/' + name.split('/').map(encodeURIComponent).join('/');
+    }
+
+    /**
+     * A logo or photo whose file no longer exists leaves the avatar showing the
+     * account initials instead of a broken-image icon.
+     */
+    function wireImageFallback() {
+        document.addEventListener('error', function (event) {
+            var img = event.target;
+            if (!img || img.tagName !== 'IMG' || !img.parentNode) return;
+            var holder = img.parentNode;
+            if (!holder.classList || !holder.classList.contains('avatar')) return;
+            holder.textContent = img.getAttribute('data-fallback') || '';
+        }, true);
     }
 
     function toast(message, type) {
@@ -411,7 +439,8 @@
             var el = document.getElementById(id);
             if (!el) return;
             if (avatarPath) {
-                el.innerHTML = '<img src="' + esc(photoUrl(avatarPath)) + '" alt="">';
+                el.innerHTML = '<img src="' + esc(photoUrl(avatarPath)) + '" data-fallback="'
+                    + esc(initials(name)) + '" alt="">';
             } else {
                 el.textContent = initials(name);
             }
@@ -733,6 +762,7 @@
         renderTopbar(config);
         renderBottomNav(config.active);
         wireShell();
+        wireImageFallback();
         paintCachedIdentity();
 
         // Hand the page over immediately: its own API calls then run alongside

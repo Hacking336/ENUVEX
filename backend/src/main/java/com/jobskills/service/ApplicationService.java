@@ -113,12 +113,16 @@ public class ApplicationService {
         return getApplication(applicationId, userId, userType).getInterview();
     }
 
-    /** Applicants of one job. Only the employer that owns the job may read them. */
+    /**
+     * Applicants of one job. Only the employer that owns the job may read them.
+     *
+     * @param employerProfileId the signed-in employer's employer_profiles.id
+     */
     @Transactional
-    public List<ApplicantDto> getJobApplicants(Long jobId, Long employerId, String sortBy) {
+    public List<ApplicantDto> getJobApplicants(Long jobId, Long employerProfileId, String sortBy) {
         JobPost job = jobPostRepository.findById(jobId)
             .orElseThrow(() -> new IllegalArgumentException("Job not found"));
-        requireJobOwner(job, employerId);
+        requireJobOwner(job, employerProfileId);
 
         return applicationRepository.findByJobPostId(jobId).stream()
             .map(application -> mapToApplicantDto(application, job))
@@ -126,8 +130,8 @@ public class ApplicationService {
             .collect(Collectors.toList());
     }
 
-    public long countApplicationsForEmployer(Long employerId) {
-        List<Long> jobIds = jobPostRepository.findByEmployerId(employerId).stream()
+    public long countApplicationsForEmployer(Long employerProfileId) {
+        List<Long> jobIds = jobPostRepository.findByEmployerId(employerProfileId).stream()
             .map(JobPost::getId)
             .collect(Collectors.toList());
         if (jobIds.isEmpty()) {
@@ -139,11 +143,11 @@ public class ApplicationService {
     /* ---------- employer actions ------------------------------------------- */
 
     @Transactional
-    public ApplicationDetailDto updateStatus(Long applicationId, Long employerId,
+    public ApplicationDetailDto updateStatus(Long applicationId, Long employerProfileId,
                                              ApplicationStatus target, String message) {
         JobApplication application = applicationRepository.findById(applicationId)
             .orElseThrow(() -> new IllegalArgumentException("Application not found"));
-        EmployerProfile employer = requireJobOwner(application.getJobPost(), employerId);
+        EmployerProfile employer = requireJobOwner(application.getJobPost(), employerProfileId);
 
         ApplicationStatus current = application.getApplicationStatus();
         if (current == target) {
@@ -170,7 +174,7 @@ public class ApplicationService {
             "/job-seeker/application.html?id=" + application.getId(),
             "APPLICATION", application.getId(), "app-" + application.getId() + "-h" + history.getId());
 
-        return getApplication(applicationId, employerId, UserType.EMPLOYER);
+        return getApplication(applicationId, employer.getUser().getId(), UserType.EMPLOYER);
     }
 
     /* ---------- job seeker actions ----------------------------------------- */
@@ -218,10 +222,10 @@ public class ApplicationService {
     /* ---------- interviews -------------------------------------------------- */
 
     @Transactional
-    public ApplicationDetailDto scheduleInterview(Long applicationId, Long employerId, InterviewRequest request) {
+    public ApplicationDetailDto scheduleInterview(Long applicationId, Long employerProfileId, InterviewRequest request) {
         JobApplication application = applicationRepository.findById(applicationId)
             .orElseThrow(() -> new IllegalArgumentException("Application not found"));
-        EmployerProfile employer = requireJobOwner(application.getJobPost(), employerId);
+        EmployerProfile employer = requireJobOwner(application.getJobPost(), employerProfileId);
 
         if (interviewRepository.findByApplicationId(applicationId).isPresent()) {
             throw new IllegalArgumentException("This applicant already has an interview. Reschedule it instead.");
@@ -252,14 +256,14 @@ public class ApplicationService {
             "/job-seeker/application.html?id=" + application.getId(),
             "APPLICATION", application.getId(), "app-" + application.getId() + "-h" + history.getId());
 
-        return getApplication(applicationId, employerId, UserType.EMPLOYER);
+        return getApplication(applicationId, employer.getUser().getId(), UserType.EMPLOYER);
     }
 
     @Transactional
-    public ApplicationDetailDto rescheduleInterview(Long applicationId, Long employerId, InterviewRequest request) {
+    public ApplicationDetailDto rescheduleInterview(Long applicationId, Long employerProfileId, InterviewRequest request) {
         JobApplication application = applicationRepository.findById(applicationId)
             .orElseThrow(() -> new IllegalArgumentException("Application not found"));
-        EmployerProfile employer = requireJobOwner(application.getJobPost(), employerId);
+        EmployerProfile employer = requireJobOwner(application.getJobPost(), employerProfileId);
 
         ApplicationInterview existing = interviewRepository.findByApplicationId(applicationId)
             .filter(interview -> !"CANCELLED".equalsIgnoreCase(interview.getStatus()))
@@ -292,14 +296,14 @@ public class ApplicationService {
             "/job-seeker/application.html?id=" + application.getId(),
             "APPLICATION", application.getId(), "app-" + application.getId() + "-h" + history.getId());
 
-        return getApplication(applicationId, employerId, UserType.EMPLOYER);
+        return getApplication(applicationId, employer.getUser().getId(), UserType.EMPLOYER);
     }
 
     @Transactional
-    public ApplicationDetailDto cancelInterview(Long applicationId, Long employerId, String reason) {
+    public ApplicationDetailDto cancelInterview(Long applicationId, Long employerProfileId, String reason) {
         JobApplication application = applicationRepository.findById(applicationId)
             .orElseThrow(() -> new IllegalArgumentException("Application not found"));
-        EmployerProfile employer = requireJobOwner(application.getJobPost(), employerId);
+        EmployerProfile employer = requireJobOwner(application.getJobPost(), employerProfileId);
 
         ApplicationInterview interview = interviewRepository.findByApplicationId(applicationId)
             .filter(item -> !"CANCELLED".equalsIgnoreCase(item.getStatus()))
@@ -330,7 +334,7 @@ public class ApplicationService {
             "/job-seeker/application.html?id=" + application.getId(),
             "APPLICATION", application.getId(), "app-" + application.getId() + "-h" + history.getId());
 
-        return getApplication(applicationId, employerId, UserType.EMPLOYER);
+        return getApplication(applicationId, employer.getUser().getId(), UserType.EMPLOYER);
     }
 
     /* ---------- mapping ----------------------------------------------------- */
@@ -606,16 +610,19 @@ public class ApplicationService {
     /* ---------- ownership and helpers -------------------------------------- */
 
     /**
-     * Resolves the owning employer from either the employer profile id or the
-     * account id, both of which come from the authenticated token. A caller can
-     * only ever present their own id, so accepting both forms cannot grant
-     * access to another employer's job.
+     * Resolves the owning employer and refuses anyone else.
+     *
+     * <p>Ownership is decided only in the employer-profile id namespace: the
+     * caller's {@code employer_profiles.id} must equal the job's
+     * {@code employer_id}. Employer-profile ids and user (account) ids are drawn
+     * from independent sequences, so accepting a user id as an alternative
+     * profile id let one employer whose id happened to equal another employer's
+     * profile id pass as the owner. The account id is never accepted here.
      */
-    private EmployerProfile requireJobOwner(JobPost job, Long employerId) {
+    private EmployerProfile requireJobOwner(JobPost job, Long employerProfileId) {
         EmployerProfile employer = job.getEmployer();
-        boolean owns = employer != null && employerId != null
-            && (employerId.equals(employer.getId())
-                || (employer.getUser() != null && employerId.equals(employer.getUser().getId())));
+        boolean owns = employer != null && employerProfileId != null
+            && employerProfileId.equals(employer.getId());
         if (!owns) {
             throw new AccessDeniedException("This job belongs to another employer");
         }

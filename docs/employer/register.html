@@ -41,7 +41,7 @@
                     <div class="form-group">
                         <label for="password" class="form-label">Password <span class="text-danger">*</span></label>
                         <div class="input-group">
-                            <input type="password" class="form-control" id="password" placeholder="Create a password" required>
+                            <input type="password" class="form-control" id="password" placeholder="Create a password" minlength="6" required>
                             <button type="button" class="btn btn-outline-secondary password-toggle" onclick="this.previousElementSibling.setAttribute('type',this.previousElementSibling.getAttribute('type')==='password'?'text':'password');this.querySelector('i').classList.toggle('fa-eye');this.querySelector('i').classList.toggle('fa-eye-slash');">
                                 <i class="fas fa-eye"></i>
                             </button>
@@ -52,7 +52,7 @@
                     <div class="form-group">
                         <label for="confirmPassword" class="form-label">Confirm Password <span class="text-danger">*</span></label>
                         <div class="input-group">
-                            <input type="password" class="form-control" id="confirmPassword" placeholder="Confirm your password" required>
+                            <input type="password" class="form-control" id="confirmPassword" placeholder="Confirm your password" minlength="6" required>
                             <button type="button" class="btn btn-outline-secondary password-toggle" onclick="this.previousElementSibling.setAttribute('type',this.previousElementSibling.getAttribute('type')==='password'?'text':'password');this.querySelector('i').classList.toggle('fa-eye');this.querySelector('i').classList.toggle('fa-eye-slash');">
                                 <i class="fas fa-eye"></i>
                             </button>
@@ -146,6 +146,27 @@
 
     <script src="../assets/js/main.js"></script>
     <script>
+        if (typeof window.showToast !== 'function') {
+            window.showToast = function (message, type) { alert(message); };
+        }
+
+        function describeServerError(data, status) {
+            if (data && data.errors && typeof data.errors === 'object') {
+                const parts = Object.keys(data.errors).map(function (field) {
+                    const message = data.errors[field];
+                    return field === 'global' ? message : field + ': ' + message;
+                });
+                if (parts.length) {
+                    return (data.error ? data.error + ' — ' : '') + parts.join('; ');
+                }
+            }
+            if (data && typeof data.error === 'string' && data.error) { return data.error; }
+            if (data && typeof data.message === 'string' && data.message) { return data.message; }
+            if (status === 413) { return 'The logo is too large. Images must be 5MB or smaller.'; }
+            if (status === 415) { return 'That request format is not supported. Please reload the page and try again.'; }
+            return 'Registration failed (HTTP ' + status + '). Please try again.';
+        }
+
         // Password confirmation validation
         document.getElementById('confirmPassword').addEventListener('input', function() {
             const password = document.getElementById('password').value;
@@ -160,6 +181,25 @@
         // Handle form submission
         document.getElementById('employerRegisterForm').addEventListener('submit', async function(e) {
             e.preventDefault();
+
+            const submitBtn = this.querySelector('button[type="submit"]');
+            const originalBtnText = submitBtn ? submitBtn.innerHTML : '';
+            if (submitBtn) { submitBtn.disabled = true; submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Creating account...'; }
+
+            // Client-side file validation for the optional logo
+            const logo = document.getElementById('logo').files[0];
+            if (logo) {
+                if (!logo.type || !logo.type.startsWith('image/')) {
+                    showToast('Logo must be an image file.', 'error');
+                    if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = originalBtnText; }
+                    return;
+                }
+                if (logo.size > 5 * 1024 * 1024) {
+                    showToast('Logo must be 5MB or smaller.', 'error');
+                    if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = originalBtnText; }
+                    return;
+                }
+            }
 
             // Convert frontend values to backend enum format
             const businessTypeSelect = document.getElementById('businessType');
@@ -180,10 +220,8 @@
             };
 
             const formData = new FormData();
-            // Send profile as JSON in a single "profile" part (matches backend @RequestPart("profile"))
             formData.append('profile', new Blob([JSON.stringify(profile)], { type: 'application/json' }));
 
-            const logo = document.getElementById('logo').files[0];
             if (logo) {
                 formData.append('logo', logo);
             }
@@ -194,21 +232,28 @@
                     body: formData
                 });
 
-                const data = await response.json();
+                let data = {};
+                try { data = await response.json(); } catch (e) { data = {}; }
 
                 if (!response.ok) {
-                    throw new Error(data.message || 'Registration failed');
+                    showToast(describeServerError(data, response.status), 'error');
+                    if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = originalBtnText; }
+                    return;
                 }
 
-                showToast('Employer account created successfully! Please check your email for verification.', 'success');
+                showToast('Employer account created. You can sign in now — your company profile is pending admin verification, and each job post is reviewed by an admin before it appears publicly.', 'success');
 
                 setTimeout(() => {
                     window.location.href = '../../login.html';
-                }, 2000);
+                }, 2500);
             } catch (error) {
-                showToast(error.message, 'error');
+                const message = (error instanceof TypeError)
+                    ? 'Could not reach the server. Check your connection and try again.'
+                    : (error && error.message ? error.message : 'Registration failed. Please try again.');
+                showToast(message, 'error');
+                if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = originalBtnText; }
             }
         });
     </script>
 </body>
-</html><script>document.getElementById("employerRegisterForm").addEventListener("submit",function(e){e.preventDefault();alert("Employer registration submitted (DB needed for full flow)");});</script>
+</html>

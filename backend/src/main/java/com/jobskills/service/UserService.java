@@ -2,6 +2,7 @@ package com.jobskills.service;
 
 import com.jobskills.dto.AuthResponse;
 import com.jobskills.dto.RegisterRequest;
+import com.jobskills.exception.DuplicateEmailException;
 import com.jobskills.model.*;
 import com.jobskills.model.enums.*;
 import com.jobskills.repository.*;
@@ -64,7 +65,7 @@ public class UserService {
     public AuthResponse register(RegisterRequest request, MultipartFile profilePhoto, MultipartFile logo) {
         String email = normalizeEmail(request.getEmail());
         if (userRepository.existsByEmail(email)) {
-            throw new IllegalArgumentException("Email already registered");
+            throw new DuplicateEmailException();
         }
 
         UserType userType = parseUserType(request.getUserType());
@@ -74,24 +75,27 @@ public class UserService {
             .passwordHash(passwordEncoder.encode(request.getPassword()))
             .userType(userType)
             .build();
-        user = userRepository.save(user);
+        user = saveNewUser(user);
 
         if (userType == UserType.JOB_SEEKER) {
+            // The fields registration marks with an asterisk are required here too,
+            // so an API client that skips the browser cannot store a profile the
+            // forms present as mandatory (contact, location, skills, preferences).
             JobSeekerProfile profile = JobSeekerProfile.builder()
                 .user(user)
                 .fullName(requireText(request.getFullName(), "fullName"))
-                .contactNumber(request.getContactNumber())
+                .contactNumber(requireText(request.getContactNumber(), "contactNumber"))
                 .municipality(parseMunicipality(request.getMunicipality(), true))
-                .barangay(request.getBarangay())
-                .educationLevel(parseEducationLevel(request.getEducationLevel()))
+                .barangay(requireText(request.getBarangay(), "barangay"))
+                .educationLevel(requireEducationLevel(request.getEducationLevel()))
                 .courseField(request.getCourseField())
-                .skills(request.getSkills())
-                .workExperience(request.getWorkExperience())
+                .skills(requireText(request.getSkills(), "skills"))
+                .workExperience(requireText(request.getWorkExperience(), "workExperience"))
                 .certifications(request.getCertifications())
-                .employmentTypePreference(parseEmploymentType(request.getEmploymentTypePreference()))
-                .preferredWorkSchedule(parseWorkSchedule(request.getPreferredWorkSchedule()))
-                .availability(parseAvailability(request.getAvailability()))
-                .expectedSalaryMin(toAmount(request.getExpectedSalaryMin()))
+                .employmentTypePreference(requireEmploymentType(request.getEmploymentTypePreference()))
+                .preferredWorkSchedule(requireWorkSchedule(request.getPreferredWorkSchedule()))
+                .availability(requireAvailability(request.getAvailability()))
+                .expectedSalaryMin(requireAmount(request.getExpectedSalaryMin(), "expectedSalaryMin"))
                 .expectedSalaryMax(toAmount(request.getExpectedSalaryMax()))
                 .build();
 
@@ -110,16 +114,17 @@ public class UserService {
             );
         }
 
+        // Same rule as the seeker branch: what the form marks required is required.
         EmployerProfile profile = EmployerProfile.builder()
             .user(user)
             .businessName(requireText(request.getBusinessName(), "businessName"))
             .employerName(requireText(request.getEmployerName(), "employerName"))
-            .contactNumber(request.getContactNumber())
+            .contactNumber(requireText(request.getContactNumber(), "contactNumber"))
             .businessType(parseBusinessType(request.getBusinessType()))
             .municipality(parseMunicipality(request.getMunicipality(), true))
-            .barangay(request.getBarangay())
-            .businessAddress(request.getBusinessAddress())
-            .businessDescription(request.getBusinessDescription())
+            .barangay(requireText(request.getBarangay(), "barangay"))
+            .businessAddress(requireText(request.getBusinessAddress(), "businessAddress"))
+            .businessDescription(requireText(request.getBusinessDescription(), "businessDescription"))
             .build();
 
         if (logo != null && !logo.isEmpty()) {
@@ -147,6 +152,36 @@ public class UserService {
             false,
             user.getId()
         );
+    }
+
+    /**
+     * Inserts the new account, translating only the email UNIQUE violation into
+     * the duplicate-email conflict. Two requests that pass the pre-check at the
+     * same moment end here, and the loser must get the same 409 as an ordinary
+     * duplicate instead of a generic database conflict. Any other constraint
+     * failure is rethrown untouched.
+     */
+    private User saveNewUser(User user) {
+        try {
+            return userRepository.save(user);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            if (isEmailUniquenessViolation(e)) {
+                throw new DuplicateEmailException();
+            }
+            throw e;
+        }
+    }
+
+    private boolean isEmailUniquenessViolation(org.springframework.dao.DataIntegrityViolationException e) {
+        String message = e.getMostSpecificCause() != null
+            ? e.getMostSpecificCause().getMessage()
+            : e.getMessage();
+        if (message == null) {
+            return false;
+        }
+        String lower = message.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("users_email_key")
+            || (lower.contains("duplicate key") && lower.contains("email"));
     }
 
     @Transactional
@@ -369,6 +404,40 @@ public class UserService {
         }
     }
 
+    private EducationLevel requireEducationLevel(String raw) {
+        EducationLevel value = parseEducationLevel(raw);
+        if (value == null) throw new IllegalArgumentException("educationLevel is required");
+        return value;
+    }
+
+    private EmploymentType requireEmploymentType(String raw) {
+        EmploymentType value = parseEmploymentType(raw);
+        if (value == null) throw new IllegalArgumentException("employmentTypePreference is required");
+        return value;
+    }
+
+    private WorkSchedule requireWorkSchedule(String raw) {
+        WorkSchedule value = parseWorkSchedule(raw);
+        if (value == null) throw new IllegalArgumentException("preferredWorkSchedule is required");
+        return value;
+    }
+
+    private Availability requireAvailability(String raw) {
+        Availability value = parseAvailability(raw);
+        if (value == null) throw new IllegalArgumentException("availability is required");
+        return value;
+    }
+
+    private BigDecimal requireAmount(Double amount, String field) {
+        if (amount == null) {
+            throw new IllegalArgumentException(field + " is required");
+        }
+        if (amount < 0) {
+            throw new IllegalArgumentException(field + " cannot be negative");
+        }
+        return BigDecimal.valueOf(amount);
+    }
+
     private BusinessType parseBusinessType(String raw) {
         String value = requireText(raw, "businessType");
         BusinessType mapped = BUSINESS_TYPE_LABELS.get(value.toLowerCase().replace(" / ", "/"));
@@ -430,22 +499,72 @@ public class UserService {
     }
 
     private String saveFile(MultipartFile file) {
-        try {
-            String original = file.getOriginalFilename() == null ? "upload" : file.getOriginalFilename();
-            // Keep only the file name, never any directory part the client sent.
-            String base = Paths.get(original).getFileName().toString().replaceAll("[^A-Za-z0-9._-]", "_");
-            String filename = UUID.randomUUID() + "_" + base;
-            // Stored in PostgreSQL, not on disk: the container filesystem is
-            // wiped on every restart and spin-down on managed hosts.
-            uploadedFileRepository.save(UploadedFile.builder()
-                .filename(filename)
-                .contentType(file.getContentType())
-                .sizeBytes(file.getSize() > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) file.getSize())
-                .data(file.getBytes())
-                .build());
-            return filename;
-        } catch (IOException e) {
-            throw new IllegalStateException("Failed to save file", e);
+        // Guard against oversized uploads even if the client skips its own checks.
+        // Files are persisted in PostgreSQL, so cap the size before reading bytes.
+        if (file.getSize() > 5L * 1024 * 1024) {
+            throw new IllegalArgumentException("Uploaded file must be 5MB or smaller");
         }
+        if (file.isEmpty()) {
+            throw new IllegalArgumentException("Uploaded file is empty");
+        }
+        byte[] data;
+        try {
+            data = file.getBytes();
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to read uploaded file", e);
+        }
+        // Validate the actual file contents, not the browser-supplied MIME type,
+        // which can be missing, wrong or spoofed. Derive the canonical type from
+        // the file's magic bytes so null/mismatched Content-Types that still carry
+        // a valid image are accepted, and non-images disguised as images are not.
+        String contentType = detectImageContentType(data);
+        if (contentType == null) {
+            throw new IllegalArgumentException("Uploaded file must be an image");
+        }
+        String original = file.getOriginalFilename() == null ? "upload" : file.getOriginalFilename();
+        // Keep only the file name, never any directory part the client sent.
+        String base = Paths.get(original).getFileName().toString().replaceAll("[^A-Za-z0-9._-]", "_");
+        String filename = UUID.randomUUID() + "_" + base;
+        // Stored in PostgreSQL, not on disk: the container filesystem is
+        // wiped on every restart and spin-down on managed hosts.
+        uploadedFileRepository.save(UploadedFile.builder()
+            .filename(filename)
+            .contentType(contentType)
+            .sizeBytes(data.length > Integer.MAX_VALUE ? Integer.MAX_VALUE : data.length)
+            .data(data)
+            .build());
+        return filename;
+    }
+
+    /**
+     * Detects an image's content type from its magic bytes instead of trusting
+     * the client-provided MIME type. Returns null for anything that is not a
+     * recognised raster image (PNG, JPEG, GIF, WEBP). SVG is deliberately not
+     * accepted because it can carry executable script.
+     */
+    private static String detectImageContentType(byte[] data) {
+        if (data == null || data.length < 12) {
+            return null;
+        }
+        // PNG: 89 50 4E 47 0D 0A 1A 0A
+        if (data[0] == (byte) 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47
+            && data[4] == 0x0D && data[5] == 0x0A && data[6] == 0x1A && data[7] == 0x0A) {
+            return "image/png";
+        }
+        // JPEG: FF D8 FF
+        if (data[0] == (byte) 0xFF && data[1] == (byte) 0xD8 && data[2] == (byte) 0xFF) {
+            return "image/jpeg";
+        }
+        // GIF: "GIF87a" / "GIF89a"
+        if (data[0] == 0x47 && data[1] == 0x49 && data[2] == 0x46 && data[3] == 0x38
+            && (data[4] == 0x37 || data[4] == 0x39) && data[5] == 0x61) {
+            return "image/gif";
+        }
+        // WEBP: "RIFF" .... "WEBP"
+        if (data[0] == 0x52 && data[1] == 0x49 && data[2] == 0x46 && data[3] == 0x46
+            && data[8] == 0x57 && data[9] == 0x45 && data[10] == 0x42 && data[11] == 0x50) {
+            return "image/webp";
+        }
+        return null;
     }
 }

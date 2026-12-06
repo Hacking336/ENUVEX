@@ -35,7 +35,7 @@
                     <div class="form-group">
                         <label for="password" class="form-label">Password <span class="text-danger">*</span></label>
                         <div class="input-group">
-                            <input type="password" class="form-control" id="password" placeholder="Create a password" required>
+                            <input type="password" class="form-control" id="password" placeholder="Create a password" minlength="6" required>
                             <button type="button" class="btn btn-outline-secondary password-toggle" onclick="this.previousElementSibling.setAttribute('type',this.previousElementSibling.getAttribute('type')==='password'?'text':'password');this.querySelector('i').classList.toggle('fa-eye');this.querySelector('i').classList.toggle('fa-eye-slash');">
                                 <i class="fas fa-eye"></i>
                             </button>
@@ -46,7 +46,7 @@
                     <div class="form-group">
                         <label for="confirmPassword" class="form-label">Confirm Password <span class="text-danger">*</span></label>
                         <div class="input-group">
-                            <input type="password" class="form-control" id="confirmPassword" placeholder="Confirm your password" required>
+                            <input type="password" class="form-control" id="confirmPassword" placeholder="Confirm your password" minlength="6" required>
                             <button type="button" class="btn btn-outline-secondary password-toggle" onclick="this.previousElementSibling.setAttribute('type',this.previousElementSibling.getAttribute('type')==='password'?'text':'password');this.querySelector('i').classList.toggle('fa-eye');this.querySelector('i').classList.toggle('fa-eye-slash');">
                                 <i class="fas fa-eye"></i>
                             </button>
@@ -83,10 +83,10 @@
                         <select class="form-control form-control-select" id="educationLevel" required>
                             <option value="">Select Education Level</option>
                             <option value="No Formal Education">No Formal Education</option>
-                            <option value="Elementary">Elementary</option>
-                            <option value="High School">High School</option>
-                            <option value="Vocational">Vocational</option>
-                            <option value="College">College</option>
+                            <option value="Elementary Graduate">Elementary</option>
+                            <option value="High School Graduate">High School</option>
+                            <option value="Vocational/Technical">Vocational</option>
+                            <option value="College Graduate">College</option>
                             <option value="Post Graduate">Post Graduate</option>
                         </select>
                     </div>
@@ -134,7 +134,6 @@
                             <option value="Part-time">Part-time</option>
                             <option value="Contract">Contract</option>
                             <option value="Temporary">Temporary</option>
-                            <option value="Any">Any</option>
                         </select>
                     </div>
                 </div>
@@ -149,7 +148,6 @@
                             <option value="Night">Night</option>
                             <option value="Weekend">Weekend</option>
                             <option value="Flexible">Flexible</option>
-                            <option value="Any">Any</option>
                         </select>
                     </div>
                 </div>
@@ -200,6 +198,27 @@
 
     <script src="../assets/js/main.js"></script>
     <script>
+        if (typeof window.showToast !== 'function') {
+            window.showToast = function (message, type) { alert(message); };
+        }
+
+        function describeServerError(data, status) {
+            if (data && data.errors && typeof data.errors === 'object') {
+                const parts = Object.keys(data.errors).map(function (field) {
+                    const message = data.errors[field];
+                    return field === 'global' ? message : field + ': ' + message;
+                });
+                if (parts.length) {
+                    return (data.error ? data.error + ' — ' : '') + parts.join('; ');
+                }
+            }
+            if (data && typeof data.error === 'string' && data.error) { return data.error; }
+            if (data && typeof data.message === 'string' && data.message) { return data.message; }
+            if (status === 413) { return 'The photo is too large. Images must be 5MB or smaller.'; }
+            if (status === 415) { return 'That request format is not supported. Please reload the page and try again.'; }
+            return 'Registration failed (HTTP ' + status + '). Please try again.';
+        }
+
         // Password confirmation validation
         document.getElementById('confirmPassword').addEventListener('input', function() {
             const password = document.getElementById('password').value;
@@ -214,6 +233,25 @@
         // Handle form submission
         document.getElementById('jobSeekerRegisterForm').addEventListener('submit', async function(e) {
             e.preventDefault();
+
+            const submitBtn = this.querySelector('button[type="submit"]');
+            const originalBtnText = submitBtn ? submitBtn.innerHTML : '';
+            if (submitBtn) { submitBtn.disabled = true; submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Creating account...'; }
+
+            // Client-side file validation for the optional profile photo
+            const profilePhoto = document.getElementById('profilePhoto').files[0];
+            if (profilePhoto) {
+                if (!profilePhoto.type || !profilePhoto.type.startsWith('image/')) {
+                    showToast('Profile photo must be an image file.', 'error');
+                    if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = originalBtnText; }
+                    return;
+                }
+                if (profilePhoto.size > 5 * 1024 * 1024) {
+                    showToast('Profile photo must be 5MB or smaller.', 'error');
+                    if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = originalBtnText; }
+                    return;
+                }
+            }
 
             // Convert frontend values to backend enum format
             const employmentTypeSelect = document.getElementById('employmentType');
@@ -235,15 +273,13 @@
                 employmentTypePreference: employmentTypeSelect.value.toUpperCase().replace('-', '_'),
                 preferredWorkSchedule: workScheduleSelect.value.toUpperCase(),
                 availability: availabilitySelect.value.toUpperCase().replace(' ', '_').replace('-', '_'),
-                expectedSalary: parseFloat(document.getElementById('expectedSalary').value),
+                expectedSalaryMin: parseFloat(document.getElementById('expectedSalary').value),
                 userType: 'JOB_SEEKER'
             };
 
             const formData = new FormData();
-            // Send profile as JSON in a single "profile" part (matches backend @RequestPart("profile"))
             formData.append('profile', new Blob([JSON.stringify(profile)], { type: 'application/json' }));
 
-            const profilePhoto = document.getElementById('profilePhoto').files[0];
             if (profilePhoto) {
                 formData.append('profilePhoto', profilePhoto);
             }
@@ -254,24 +290,28 @@
                     body: formData
                 });
 
-                const data = await response.json();
+                let data = {};
+                try { data = await response.json(); } catch (e) { data = {}; }
 
                 if (!response.ok) {
-                    throw new Error(data.message || 'Registration failed');
+                    showToast(describeServerError(data, response.status), 'error');
+                    if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = originalBtnText; }
+                    return;
                 }
 
-                showToast('Account created successfully! Please check your email for verification.', 'success');
+                showToast('Account created successfully! You can now log in.', 'success');
 
                 setTimeout(() => {
                     window.location.href = '../login.html';
                 }, 2000);
             } catch (error) {
-                showToast(error.message, 'error');
+                const message = (error instanceof TypeError)
+                    ? 'Could not reach the server. Check your connection and try again.'
+                    : (error && error.message ? error.message : 'Registration failed. Please try again.');
+                showToast(message, 'error');
+                if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = originalBtnText; }
             }
         });
     </script>
 </body>
 </html>
-<script>
-document.getElementById("jobSeekerRegisterForm").addEventListener("submit",function(e){e.preventDefault();alert("Registration submitted (backend not running - DB needed)");});
-</script>

@@ -223,10 +223,29 @@
         return dateLabel(value);
     }
 
+    /**
+     * Profile rows store only the generated file name, which FilesController
+     * serves from /uploads/{filename}. Values already in that form, or a full
+     * URL, are returned unchanged.
+     */
     function photoUrl(photo) {
         if (!photo) return '';
-        if (/^(https?:)?\/\//.test(photo) || photo.charAt(0) === '/') return photo;
-        return API_ORIGIN + '/uploads/' + encodeURIComponent(photo);
+        var value = String(photo);
+        if (/^(https?:)?\/\//.test(value)) return value;
+        var name = value.charAt(0) === '/' ? value.replace(/^\/+/, '') : value;
+        if (name.indexOf('uploads/') === 0) return API_ORIGIN + '/' + name;
+        return API_ORIGIN + '/uploads/' + name.split('/').map(encodeURIComponent).join('/');
+    }
+
+    /** Keeps a missing photo from turning into a broken-image icon. */
+    function wireImageFallback() {
+        document.addEventListener('error', function (event) {
+            var img = event.target;
+            if (!img || img.tagName !== 'IMG' || !img.parentNode) return;
+            var holder = img.parentNode;
+            if (!holder.classList || !holder.classList.contains('avatar')) return;
+            holder.textContent = img.getAttribute('data-fallback') || '';
+        }, true);
     }
 
     function avatarHtml(profile, extraClass) {
@@ -234,7 +253,8 @@
         var photo = profile && profile.profilePhoto;
         var cls = 'avatar' + (extraClass ? ' ' + extraClass : '');
         if (photo) {
-            return '<span class="' + cls + '"><img src="' + esc(photoUrl(photo)) + '" alt="' + esc(name || 'Profile photo') + '"></span>';
+            return '<span class="' + cls + '"><img src="' + esc(photoUrl(photo)) + '" data-fallback="'
+                + esc(initials(name)) + '" alt="' + esc(name || 'Profile photo') + '"></span>';
         }
         return '<span class="' + cls + '">' + esc(initials(name)) + '</span>';
     }
@@ -704,6 +724,7 @@
         renderTopbar(config);
         renderBottomNav(config.active || '');
         wireShell();
+        wireImageFallback();
         loadIdentity();
         watchNotifications();
     }

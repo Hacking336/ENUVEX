@@ -599,11 +599,11 @@ public class EmployerAnalyticsService {
     // ============================================================================
 
     @Transactional(readOnly = true)
-    public EmployerSkillsAnalysisDto skillsAnalysis(Long employerId, Long jobId, String dateRange) {
+    public EmployerSkillsAnalysisDto skillsAnalysis(Long employerProfileId, Long jobId, String dateRange) {
         JobPost job = jobPostRepository.findById(jobId)
             .orElseThrow(() -> new IllegalArgumentException("Job not found"));
 
-        requireJobOwner(job, employerId);
+        requireJobOwner(job, employerProfileId);
 
         List<JobApplication> applications = applicationRepository.findByJobPostId(jobId);
         String requiredSkills = job.getRequiredSkills();
@@ -976,12 +976,18 @@ public class EmployerAnalyticsService {
 
     /* ---------- ownership and helpers -------------------------------------- */
 
-    /** Resolves the owning employer from the job post. Throws if the employer does not own the job. */
-    private void requireJobOwner(JobPost job, Long employerId) {
+    /**
+     * Resolves the owning employer from the job post. Throws if the employer does not own the job.
+     *
+     * <p>Only employer-profile ids are compared. A user (account) id is a
+     * different sequence and is never accepted as an alternative profile id;
+     * doing so let a caller whose profile id equalled the owning employer's user
+     * id pass an ownership check.
+     */
+    private void requireJobOwner(JobPost job, Long employerProfileId) {
         EmployerProfile employer = job.getEmployer();
-        boolean owns = employer != null && employerId != null
-            && (employerId.equals(employer.getId())
-                || (employer.getUser() != null && employerId.equals(employer.getUser().getId())));
+        boolean owns = employer != null && employerProfileId != null
+            && employerProfileId.equals(employer.getId());
         if (!owns) {
             // A cross-tenant read is an authorization failure (403), not a server
             // fault: the generic 500 handler used to answer this, which hid the

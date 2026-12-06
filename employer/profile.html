@@ -175,7 +175,8 @@
     function render() {
         var name = profile.businessName || 'Your company';
         var avatar = profile.logo
-            ? '<img src="' + ROLE.esc(ROLE.photoUrl(profile.logo)) + '" alt="">'
+            ? '<img src="' + ROLE.esc(ROLE.photoUrl(profile.logo)) + '" data-fallback="'
+                + ROLE.esc(ROLE.initials(name)) + '" alt="">'
             : ROLE.esc(ROLE.initials(name));
 
         var hero = `<div class="card panel" style="margin-bottom: 18px;">

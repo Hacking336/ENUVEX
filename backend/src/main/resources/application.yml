@@ -53,8 +53,12 @@ spring:
 
   servlet:
     multipart:
+      # The image itself may be at most 5MB (UserService.saveFile enforces the same
+      # cap). The request limit must be larger: it counts the whole multipart body,
+      # including the JSON "profile" part and the part boundaries, so an equal
+      # limit rejected valid 5MB images before the controller ever ran.
       max-file-size: 5MB
-      max-request-size: 5MB
+      max-request-size: 6MB
       enabled: true
 
 jwt:
@@ -106,6 +110,12 @@ server:
   port: ${PORT:8080}
   servlet:
     context-path: /
+  tomcat:
+    # An upload that breaks a multipart limit is refused while the client is still
+    # sending. Tomcat swallows the remainder up to this size, so the 413 explaining
+    # the 5MB limit actually reaches the browser instead of the connection being
+    # reset mid-upload (the default swallow limit is smaller than one image).
+    max-swallow-size: 8MB
   compression:
     enabled: true
     mime-types: text/html,text/xml,text/plain,text/css,text/javascript,application/javascript,application/json

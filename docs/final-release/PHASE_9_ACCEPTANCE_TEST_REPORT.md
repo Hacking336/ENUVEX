@@ -21,6 +21,7 @@ This report replaces the 2026-11-26 Phase 9 audit (commit `b207ee0`), which is r
 | Production pages | **36 / 36 HTML documents → HTTP 200** |
 | Production API guards | 401 on five protected endpoints, 400 on four invalid inputs, security headers on HTML and JSON, rate-limit headers live |
 | Responsive layout | Measured at 360/390/768/1024/1366/1920 px on 10 pages; **all 6 widths clean** (DEF-03 resolved) |
+| Changed files | **6 Java backend + 2 CSS + 1 acceptance report + 1 matching test harness = 10 total** |
 | Defects found | **2 major, 3 minor, 2 informational** — no critical defect |
 | Production content | **Public job board is empty**: 0 approved listings while 1 unapproved active post is counted publicly (DEF-01/DEF-02 remediation in progress) |
 

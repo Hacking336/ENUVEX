@@ -5,6 +5,7 @@ import com.jobskills.dto.*;
 import com.jobskills.model.enums.ApplicationStatus;
 import com.jobskills.model.enums.UserType;
 import com.jobskills.service.ApplicationService;
+import com.jobskills.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -28,6 +29,7 @@ import java.util.Map;
 public class ApplicationController {
 
     private final ApplicationService applicationService;
+    private final UserService userService;
 
     @GetMapping
     public ResponseEntity<List<ApplicationResponse>> getMyApplications(Authentication authentication) {
@@ -57,7 +59,7 @@ public class ApplicationController {
                                                             Authentication authentication) {
         ApplicationStatus status = ApplicationStatus.from(request.getStatus());
         return ResponseEntity.ok(applicationService.updateStatus(
-            id, extractUserId(authentication), status, request.getMessage()));
+            id, employerProfileId(authentication), status, request.getMessage()));
     }
 
     @PostMapping("/{id}/withdraw")
@@ -72,7 +74,7 @@ public class ApplicationController {
                                                                   @RequestBody InterviewRequest request,
                                                                   Authentication authentication) {
         return ResponseEntity.status(201).body(
-            applicationService.scheduleInterview(id, extractUserId(authentication), request));
+            applicationService.scheduleInterview(id, employerProfileId(authentication), request));
     }
 
     @PatchMapping("/{id}/interview")
@@ -81,7 +83,7 @@ public class ApplicationController {
                                                                     @RequestBody InterviewRequest request,
                                                                     Authentication authentication) {
         return ResponseEntity.ok(
-            applicationService.rescheduleInterview(id, extractUserId(authentication), request));
+            applicationService.rescheduleInterview(id, employerProfileId(authentication), request));
     }
 
     @DeleteMapping("/{id}/interview")
@@ -90,7 +92,7 @@ public class ApplicationController {
                                                                 @RequestParam(required = false) String reason,
                                                                 Authentication authentication) {
         return ResponseEntity.ok(
-            applicationService.cancelInterview(id, extractUserId(authentication), reason));
+            applicationService.cancelInterview(id, employerProfileId(authentication), reason));
     }
 
     /** Employer-facing summary used by the applicant screens. */
@@ -100,12 +102,24 @@ public class ApplicationController {
                                                            @RequestParam(defaultValue = "match") String sortBy,
                                                            Authentication authentication) {
         return ResponseEntity.ok(
-            applicationService.getJobApplicants(jobId, extractUserId(authentication), sortBy));
+            applicationService.getJobApplicants(jobId, employerProfileId(authentication), sortBy));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> handleBadRequest(IllegalArgumentException ex) {
         return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
+    }
+
+    /**
+     * The signed-in employer's employer-profile id, resolved from the token.
+     *
+     * Job and applicant ownership is always checked in the employer-profile id
+     * namespace. The account (user) id is a different sequence and must never be
+     * passed where a profile id is expected: an employer whose user id happens to
+     * equal another employer's profile id would otherwise look like the owner.
+     */
+    private Long employerProfileId(Authentication authentication) {
+        return userService.getEmployerProfile(extractUserId(authentication)).getId();
     }
 
     private Long extractUserId(Authentication authentication) {

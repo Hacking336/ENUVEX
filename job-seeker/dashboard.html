@@ -1368,6 +1368,30 @@
         return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
     }
 
+    /** The API stores the bare file name, which is served from /uploads/{name}. */
+    function photoUrl(path) {
+        if (!path) return '';
+        var value = String(path);
+        if (/^(https?:)?\/\//.test(value)) return value;
+        var name = value.charAt(0) === '/' ? value.replace(/^\/+/, '') : value;
+        var origin = window.API_BASE_URL
+            ? String(window.API_BASE_URL).replace(/\/api\/?$/, '')
+            : '';
+        if (name.indexOf('uploads/') === 0) return origin + '/' + name;
+        return origin + '/uploads/' + name.split('/').map(encodeURIComponent).join('/');
+    }
+
+    /** Keeps a missing photo from turning into a broken-image icon. */
+    function wireImageFallback() {
+        document.addEventListener('error', function (event) {
+            var img = event.target;
+            if (!img || img.tagName !== 'IMG' || !img.parentNode) return;
+            var holder = img.parentNode;
+            if (!holder.classList || !holder.classList.contains('avatar')) return;
+            holder.textContent = img.getAttribute('data-fallback') || '';
+        }, true);
+    }
+
     function money(value) {
         var n = Number(value);
         if (!isFinite(n) || n <= 0) return '';
@@ -1453,7 +1477,8 @@
         avatarNodes.forEach(function (node) {
             if (!node) return;
             if (photo) {
-                node.innerHTML = '<img src="' + esc(photo) + '" alt="">';
+                node.innerHTML = '<img src="' + esc(photoUrl(photo)) + '" data-fallback="'
+                    + esc(initials(name)) + '" alt="">';
             } else {
                 node.textContent = initials(name);
             }
@@ -1932,6 +1957,7 @@
     }
 
     document.addEventListener('DOMContentLoaded', function () {
+        wireImageFallback();
         wireUi();
         loadDashboard();
     });

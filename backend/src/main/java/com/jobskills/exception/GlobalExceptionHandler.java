@@ -13,6 +13,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.LocalDateTime;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestControllerAdvice
@@ -27,19 +28,75 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(body, HttpStatus.BAD_REQUEST);
     }
 
+    /**
+     * Bean-validation failures answer one shape the whole frontend can read:
+     * a general {@code error} summary plus the per-field {@code errors} map.
+     *
+     * <p>The summary is what a page shows when it has no room for field detail;
+     * without it the only usable message was "Registration failed". A binding
+     * result can also hold non-field (class-level) errors, so the cast to
+     * {@link FieldError} is conditional instead of assumed.
+     */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<Map<String, Object>> handleValidation(MethodArgumentNotValidException ex) {
-        Map<String, Object> body = new HashMap<>();
-        Map<String, String> errors = new HashMap<>();
+        Map<String, String> errors = new LinkedHashMap<>();
         ex.getBindingResult().getAllErrors().forEach(error -> {
-            String field = ((FieldError) error).getField();
-            String message = error.getDefaultMessage();
-            errors.put(field, message);
+            String key = error instanceof FieldError field
+                && field.getField() != null && !field.getField().isBlank()
+                ? field.getField()
+                : "global";
+            String message = error.getDefaultMessage() != null
+                ? error.getDefaultMessage()
+                : "Invalid value";
+            errors.merge(key, message, (first, second) -> first + "; " + second);
         });
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("error", "Validation failed");
         body.put("errors", errors);
         body.put("status", HttpStatus.BAD_REQUEST.value());
         body.put("timestamp", LocalDateTime.now());
         return new ResponseEntity<>(body, HttpStatus.BAD_REQUEST);
+    }
+
+    /**
+     * A registration for an email that already exists is a conflict, however it
+     * was detected: the pre-check and the UNIQUE constraint during a race answer
+     * the same status and the same message.
+     */
+    @ExceptionHandler(DuplicateEmailException.class)
+    public ResponseEntity<Map<String, Object>> handleDuplicateEmail(DuplicateEmailException ex) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("error", ex.getMessage());
+        body.put("status", HttpStatus.CONFLICT.value());
+        body.put("timestamp", LocalDateTime.now());
+        return new ResponseEntity<>(body, HttpStatus.CONFLICT);
+    }
+
+    /**
+     * An upload over the configured multipart limits never reaches the service,
+     * so the size rule is explained here. Without this the caller got the generic
+     * "request could not be read", which says nothing about the 5MB limit.
+     */
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<Map<String, Object>> handleUploadTooLarge(
+            org.springframework.web.multipart.MaxUploadSizeExceededException ex) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("error", "The uploaded image is too large. Images must be 5MB or smaller.");
+        body.put("status", HttpStatus.PAYLOAD_TOO_LARGE.value());
+        body.put("timestamp", LocalDateTime.now());
+        return new ResponseEntity<>(body, HttpStatus.PAYLOAD_TOO_LARGE);
+    }
+
+    /** A body in a format this route does not accept is 415, not 400. */
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<Map<String, Object>> handleUnsupportedMediaType(
+            org.springframework.web.HttpMediaTypeNotSupportedException ex) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("error", "Unsupported content type. Registration expects multipart/form-data"
+            + " with a JSON \"profile\" part.");
+        body.put("status", HttpStatus.UNSUPPORTED_MEDIA_TYPE.value());
+        body.put("timestamp", LocalDateTime.now());
+        return new ResponseEntity<>(body, HttpStatus.UNSUPPORTED_MEDIA_TYPE);
     }
 
     /** A required query parameter is missing: the caller's mistake, not a server fault. */
@@ -86,10 +143,9 @@ public class GlobalExceptionHandler {
     /** A body that is not valid JSON, or a missing multipart part, is a 400. */
     @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
         org.springframework.web.multipart.support.MissingServletRequestPartException.class,
-        org.springframework.web.multipart.MultipartException.class,
-        org.springframework.web.HttpMediaTypeNotSupportedException.class})
+        org.springframework.web.multipart.MultipartException.class})
     public ResponseEntity<Map<String, Object>> handleBadRequestFormat(Exception ex) {
-        Map<String, Object> body = new HashMap<>();
+        Map<String, Object> body = new LinkedHashMap<>();
         body.put("error", "The request could not be read. Check the format of the values you sent.");
         body.put("status", HttpStatus.BAD_REQUEST.value());
         body.put("timestamp", LocalDateTime.now());
