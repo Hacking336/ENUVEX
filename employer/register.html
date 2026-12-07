@@ -213,5 +213,24 @@
             }
         });
     </script>
+    <script>
+        // If the browser blocks submit because a required field is empty,
+        // say which field is missing instead of appearing to do nothing.
+        (function () {
+            var form = document.getElementById('employerRegisterForm');
+            if (!form) return;
+            form.addEventListener('invalid', function (e) {
+                if (form.dataset.invalidShown === '1') return;
+                form.dataset.invalidShown = '1';
+                var field = e.target;
+                var group = field.closest('.form-group, .col-md-6, .col-12');
+                var label = group && group.querySelector('label');
+                var name = label ? label.textContent.replace(/\*/g, '').trim() : field.id;
+                showToast('Please complete: ' + name, 'error');
+                if (field.scrollIntoView) field.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                setTimeout(function () { delete form.dataset.invalidShown; }, 1200);
+            }, true);
+        })();
+    </script>
 </body>
-</html><script>document.getElementById("employerRegisterForm").addEventListener("submit",function(e){e.preventDefault();alert("Employer registration submitted (DB needed for full flow)");});</script>
+</html>
