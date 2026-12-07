@@ -5,6 +5,7 @@ import com.jobskills.dto.*;
 import com.jobskills.model.enums.ApplicationStatus;
 import com.jobskills.model.enums.UserType;
 import com.jobskills.service.ApplicationService;
+import com.jobskills.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -28,6 +29,7 @@ import java.util.Map;
 public class ApplicationController {
 
     private final ApplicationService applicationService;
+    private final UserService userService;
 
     @GetMapping
     public ResponseEntity<List<ApplicationResponse>> getMyApplications(Authentication authentication) {
@@ -57,7 +59,7 @@ public class ApplicationController {
                                                             Authentication authentication) {
         ApplicationStatus status = ApplicationStatus.from(request.getStatus());
         return ResponseEntity.ok(applicationService.updateStatus(
-            id, extractUserId(authentication), status, request.getMessage()));
+            id, extractEmployerId(authentication), status, request.getMessage()));
     }
 
     @PostMapping("/{id}/withdraw")
@@ -72,7 +74,7 @@ public class ApplicationController {
                                                                   @RequestBody InterviewRequest request,
                                                                   Authentication authentication) {
         return ResponseEntity.status(201).body(
-            applicationService.scheduleInterview(id, extractUserId(authentication), request));
+            applicationService.scheduleInterview(id, extractEmployerId(authentication), request));
     }
 
     @PatchMapping("/{id}/interview")
@@ -81,7 +83,7 @@ public class ApplicationController {
                                                                     @RequestBody InterviewRequest request,
                                                                     Authentication authentication) {
         return ResponseEntity.ok(
-            applicationService.rescheduleInterview(id, extractUserId(authentication), request));
+            applicationService.rescheduleInterview(id, extractEmployerId(authentication), request));
     }
 
     @DeleteMapping("/{id}/interview")
@@ -90,7 +92,7 @@ public class ApplicationController {
                                                                 @RequestParam(required = false) String reason,
                                                                 Authentication authentication) {
         return ResponseEntity.ok(
-            applicationService.cancelInterview(id, extractUserId(authentication), reason));
+            applicationService.cancelInterview(id, extractEmployerId(authentication), reason));
     }
 
     /** Employer-facing summary used by the applicant screens. */
@@ -100,7 +102,7 @@ public class ApplicationController {
                                                            @RequestParam(defaultValue = "match") String sortBy,
                                                            Authentication authentication) {
         return ResponseEntity.ok(
-            applicationService.getJobApplicants(jobId, extractUserId(authentication), sortBy));
+            applicationService.getJobApplicants(jobId, extractEmployerId(authentication), sortBy));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
@@ -115,6 +117,10 @@ public class ApplicationController {
             return details.getUserId();
         }
         return null;
+    }
+
+    private Long extractEmployerId(Authentication authentication) {
+        return userService.getEmployerProfile(extractUserId(authentication)).getId();
     }
 
     private UserType userType(Authentication authentication) {

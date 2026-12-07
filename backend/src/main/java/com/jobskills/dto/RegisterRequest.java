@@ -7,12 +7,12 @@ import lombok.Data;
 
 @Data
 public class RegisterRequest {
-    @NotBlank
-    @Email
+    @NotBlank(message = "Email is required")
+    @Email(message = "Enter a valid email address")
     private String email;
 
-    @NotBlank
-    @Size(min = 6, max = 100)
+    @NotBlank(message = "Password is required")
+    @Size(min = 6, max = 100, message = "Password must be between 6 and 100 characters")
     private String password;
 
     private String userType; // "JOB_SEEKER" or "EMPLOYER"
@@ -35,6 +35,7 @@ public class RegisterRequest {
     private String profilePhoto;
 
     // Employer fields
+    @Size(max = 255)
     private String businessName;
     private String employerName;
     private String businessType;

@@ -189,7 +189,7 @@
             }
 
             try {
-                const response = await fetch('/api/auth/register', {
+                const response = await fetch('https://enuvex.onrender.com/api/auth/register', {
                     method: 'POST',
                     body: formData
                 });
@@ -197,7 +197,10 @@
                 const data = await response.json();
 
                 if (!response.ok) {
-                    throw new Error(data.message || 'Registration failed');
+                    const msg = (data && (data.error || data.message))
+                        || (data && data.errors && Object.values(data.errors)[0])
+                        || 'Registration failed';
+                    throw new Error(msg);
                 }
 
                 showToast('Employer account created successfully! Please check your email for verification.', 'success');

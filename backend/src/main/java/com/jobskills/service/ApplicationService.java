@@ -170,7 +170,7 @@ public class ApplicationService {
             "/job-seeker/application.html?id=" + application.getId(),
             "APPLICATION", application.getId(), "app-" + application.getId() + "-h" + history.getId());
 
-        return getApplication(applicationId, employerId, UserType.EMPLOYER);
+        return getApplication(applicationId, employer.getUser().getId(), UserType.EMPLOYER);
     }
 
     /* ---------- job seeker actions ----------------------------------------- */
@@ -252,7 +252,7 @@ public class ApplicationService {
             "/job-seeker/application.html?id=" + application.getId(),
             "APPLICATION", application.getId(), "app-" + application.getId() + "-h" + history.getId());
 
-        return getApplication(applicationId, employerId, UserType.EMPLOYER);
+        return getApplication(applicationId, employer.getUser().getId(), UserType.EMPLOYER);
     }
 
     @Transactional
@@ -292,7 +292,7 @@ public class ApplicationService {
             "/job-seeker/application.html?id=" + application.getId(),
             "APPLICATION", application.getId(), "app-" + application.getId() + "-h" + history.getId());
 
-        return getApplication(applicationId, employerId, UserType.EMPLOYER);
+        return getApplication(applicationId, employer.getUser().getId(), UserType.EMPLOYER);
     }
 
     @Transactional
@@ -330,7 +330,7 @@ public class ApplicationService {
             "/job-seeker/application.html?id=" + application.getId(),
             "APPLICATION", application.getId(), "app-" + application.getId() + "-h" + history.getId());
 
-        return getApplication(applicationId, employerId, UserType.EMPLOYER);
+        return getApplication(applicationId, employer.getUser().getId(), UserType.EMPLOYER);
     }
 
     /* ---------- mapping ----------------------------------------------------- */
@@ -614,8 +614,7 @@ public class ApplicationService {
     private EmployerProfile requireJobOwner(JobPost job, Long employerId) {
         EmployerProfile employer = job.getEmployer();
         boolean owns = employer != null && employerId != null
-            && (employerId.equals(employer.getId())
-                || (employer.getUser() != null && employerId.equals(employer.getUser().getId())));
+            && employerId.equals(employer.getId());
         if (!owns) {
             throw new AccessDeniedException("This job belongs to another employer");
         }

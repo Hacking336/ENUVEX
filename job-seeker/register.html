@@ -258,7 +258,10 @@
                 const data = await response.json();
 
                 if (!response.ok) {
-                    throw new Error(data.message || 'Registration failed');
+                    const msg = (data && (data.error || data.message))
+                        || (data && data.errors && Object.values(data.errors)[0])
+                        || 'Registration failed';
+                    throw new Error(msg);
                 }
 
                 showToast('Account created successfully! You can now log in.', 'success');

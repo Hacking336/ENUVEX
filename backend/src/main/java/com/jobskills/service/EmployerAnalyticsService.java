@@ -980,8 +980,7 @@ public class EmployerAnalyticsService {
     private void requireJobOwner(JobPost job, Long employerId) {
         EmployerProfile employer = job.getEmployer();
         boolean owns = employer != null && employerId != null
-            && (employerId.equals(employer.getId())
-                || (employer.getUser() != null && employerId.equals(employer.getUser().getId())));
+            && employerId.equals(employer.getId());
         if (!owns) {
             // A cross-tenant read is an authorization failure (403), not a server
             // fault: the generic 500 handler used to answer this, which hid the

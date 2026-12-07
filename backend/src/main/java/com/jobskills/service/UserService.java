@@ -2,6 +2,7 @@ package com.jobskills.service;
 
 import com.jobskills.dto.AuthResponse;
 import com.jobskills.dto.RegisterRequest;
+import com.jobskills.exception.DuplicateEmailException;
 import com.jobskills.model.*;
 import com.jobskills.model.enums.*;
 import com.jobskills.repository.*;
@@ -64,7 +65,7 @@ public class UserService {
     public AuthResponse register(RegisterRequest request, MultipartFile profilePhoto, MultipartFile logo) {
         String email = normalizeEmail(request.getEmail());
         if (userRepository.existsByEmail(email)) {
-            throw new IllegalArgumentException("Email already registered");
+            throw new DuplicateEmailException();
         }
 
         UserType userType = parseUserType(request.getUserType());
@@ -74,18 +75,25 @@ public class UserService {
             .passwordHash(passwordEncoder.encode(request.getPassword()))
             .userType(userType)
             .build();
-        user = userRepository.save(user);
+        try {
+            user = userRepository.save(user);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            throw new DuplicateEmailException();
+        }
 
         if (userType == UserType.JOB_SEEKER) {
+            if (request.getExpectedSalaryMin() != null && request.getExpectedSalaryMin() < 0) {
+                throw new IllegalArgumentException("expectedSalaryMin cannot be negative");
+            }
             JobSeekerProfile profile = JobSeekerProfile.builder()
                 .user(user)
                 .fullName(requireText(request.getFullName(), "fullName"))
                 .contactNumber(request.getContactNumber())
                 .municipality(parseMunicipality(request.getMunicipality(), true))
-                .barangay(request.getBarangay())
+                .barangay(requireText(request.getBarangay(), "barangay"))
                 .educationLevel(parseEducationLevel(request.getEducationLevel()))
                 .courseField(request.getCourseField())
-                .skills(request.getSkills())
+                .skills(requireText(request.getSkills(), "skills"))
                 .workExperience(request.getWorkExperience())
                 .certifications(request.getCertifications())
                 .employmentTypePreference(parseEmploymentType(request.getEmploymentTypePreference()))
@@ -117,8 +125,8 @@ public class UserService {
             .contactNumber(request.getContactNumber())
             .businessType(parseBusinessType(request.getBusinessType()))
             .municipality(parseMunicipality(request.getMunicipality(), true))
-            .barangay(request.getBarangay())
-            .businessAddress(request.getBusinessAddress())
+            .barangay(requireText(request.getBarangay(), "barangay"))
+            .businessAddress(requireText(request.getBusinessAddress(), "businessAddress"))
             .businessDescription(request.getBusinessDescription())
             .build();
 
@@ -429,6 +437,18 @@ public class UserService {
 
     private String saveFile(MultipartFile file) {
         try {
+            if (file.getSize() > 5L * 1024 * 1024) {
+                throw new IllegalArgumentException("Uploaded file must be 5MB or smaller");
+            }
+            byte[] data = file.getBytes();
+            if (data.length > 5 * 1024 * 1024) {
+                throw new IllegalArgumentException("Uploaded file must be 5MB or smaller");
+            }
+            String contentType = detectImageContentType(data);
+            if (contentType == null) {
+                throw new IllegalArgumentException("Uploaded file must be an image");
+            }
+
             String original = file.getOriginalFilename() == null ? "upload" : file.getOriginalFilename();
             // Keep only the file name, never any directory part the client sent.
             String base = Paths.get(original).getFileName().toString().replaceAll("[^A-Za-z0-9._-]", "_");
@@ -437,13 +457,39 @@ public class UserService {
             // wiped on every restart and spin-down on managed hosts.
             uploadedFileRepository.save(UploadedFile.builder()
                 .filename(filename)
-                .contentType(file.getContentType())
-                .sizeBytes(file.getSize() > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) file.getSize())
-                .data(file.getBytes())
+                .contentType(contentType)
+                .sizeBytes(data.length > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) data.length)
+                .data(data)
                 .build());
             return filename;
         } catch (IOException e) {
             throw new IllegalStateException("Failed to save file", e);
         }
+    }
+
+    private String detectImageContentType(byte[] data) {
+        if (data == null || data.length < 3) {
+            return null;
+        }
+        // PNG
+        if (data.length >= 8 && (data[0] & 0xFF) == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47
+            && data[4] == 0x0D && data[5] == 0x0A && data[6] == 0x1A && data[7] == 0x0A) {
+            return "image/png";
+        }
+        // JPEG
+        if ((data[0] & 0xFF) == 0xFF && (data[1] & 0xFF) == 0xD8 && (data[2] & 0xFF) == 0xFF) {
+            return "image/jpeg";
+        }
+        // GIF
+        if (data.length >= 6 && data[0] == 0x47 && data[1] == 0x49 && data[2] == 0x46 && data[3] == 0x38
+            && (data[4] == 0x39 || data[4] == 0x37) && data[5] == 0x61) {
+            return "image/gif";
+        }
+        // WEBP
+        if (data.length >= 12 && data[0] == 0x52 && data[1] == 0x49 && data[2] == 0x46 && data[3] == 0x46
+            && data[8] == 0x57 && data[9] == 0x45 && data[10] == 0x42 && data[11] == 0x50) {
+            return "image/webp";
+        }
+        return null;
     }
 }
